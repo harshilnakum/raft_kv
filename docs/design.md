@@ -46,7 +46,7 @@ Each record is length-prefixed and carries a CRC32C checksum:
 | type | 1 byte | 1 entry, 2 term and vote, 3 truncate |
 | payload | body length minus 1 | record contents |
 
-On recovery the log is read from the start. A record that is cut off at the end of the file is a torn write from a crash and is dropped. A record with a bad checksum or an impossible length is corruption and stops recovery with an error.
+On recovery the log is read from the start. A record that is cut off at the end of the file is a torn write from a crash and is dropped. A record with a bad checksum is also dropped if it is the last record in the file, because a crash can leave the last write half done. A bad checksum with more data after it, or an impossible length, is corruption and stops recovery with an error. After a drop, the file is cut back to the last good record and synced before new appends start.
 
 ## Safety properties
 

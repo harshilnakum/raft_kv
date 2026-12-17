@@ -48,6 +48,7 @@ DecodeResult decode_record(const std::string &buffer,
     if (crc32c(body) != expected_crc)
     {
         result.status = DecodeStatus::Corrupt;
+        result.consumed = header_size + body_size;
         return result;
     }
 
