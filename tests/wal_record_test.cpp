@@ -96,3 +96,20 @@ TEST(WalRecord, AbsurdLengthIsCorrupt)
     auto result = raft_kv::decode_record(bytes, 0);
     EXPECT_EQ(result.status, DecodeStatus::Corrupt);
 }
+
+TEST(WalRecord, BadChecksumReportsRecordSize)
+{
+    std::string bytes =
+        raft_kv::encode_record({RecordType::Entry, "payload"});
+    bytes[bytes.size() - 1] ^= 0x01;
+    auto result = raft_kv::decode_record(bytes, 0);
+    EXPECT_EQ(result.status, DecodeStatus::Corrupt);
+    EXPECT_EQ(result.consumed, bytes.size());
+}
+
+TEST(WalRecord, AbsurdLengthReportsNoSize)
+{
+    std::string bytes(8, '\xFF');
+    auto result = raft_kv::decode_record(bytes, 0);
+    EXPECT_EQ(result.consumed, 0u);
+}
