@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-add_library(raft_kv src/version.cpp)
+add_library(raft_kv src/version.cpp src/wal_record.cpp)
 target_include_directories(raft_kv PUBLIC include)
 target_compile_options(raft_kv PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -21,7 +21,11 @@ set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 enable_testing()
-add_executable(raft_kv_tests tests/version_test.cpp)
+add_executable(
+    raft_kv_tests
+    tests/version_test.cpp
+    tests/wal_record_test.cpp
+)
 target_link_libraries(raft_kv_tests raft_kv GTest::gtest_main)
 include(GoogleTest)
 gtest_discover_tests(raft_kv_tests)
