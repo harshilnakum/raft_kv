@@ -11,6 +11,7 @@ add_library(
     src/version.cpp
     src/wal_record.cpp
     src/wal.cpp
+    src/random.cpp
 )
 target_include_directories(raft_kv PUBLIC include)
 target_compile_options(raft_kv PRIVATE -Wall -Wextra -Wpedantic)
@@ -31,6 +32,7 @@ add_executable(
     tests/version_test.cpp
     tests/wal_record_test.cpp
     tests/wal_test.cpp
+    tests/random_test.cpp
 )
 target_link_libraries(raft_kv_tests raft_kv GTest::gtest_main)
 include(GoogleTest)
