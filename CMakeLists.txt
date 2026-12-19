@@ -35,6 +35,10 @@ add_executable(
     tests/wal_test.cpp
     tests/random_test.cpp
     tests/core_test.cpp
+    tests/cluster.cpp
+    tests/core_vote_test.cpp
+    tests/core_replication_test.cpp
+    tests/cluster_test.cpp
 )
 target_link_libraries(raft_kv_tests raft_kv GTest::gtest_main)
 include(GoogleTest)

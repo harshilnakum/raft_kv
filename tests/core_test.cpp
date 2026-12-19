@@ -175,13 +175,13 @@ TEST(Core, TimeoutsCoverTheWholeRange)
     EXPECT_EQ(high, 20u);
 }
 
-TEST(Core, SingleNodeStillBecomesCandidateWithNoMessages)
+TEST(Core, SingleNodeBecomesLeaderAlone)
 {
     Config config = make_config(13);
     config.peers.clear();
     Core core(config, DurableState());
     Output out = run_until_election(core, 100);
-    EXPECT_EQ(core.role(), Role::Candidate);
+    EXPECT_EQ(core.role(), Role::Leader);
     EXPECT_TRUE(out.messages.empty());
     EXPECT_TRUE(out.persist_term_vote);
 }
