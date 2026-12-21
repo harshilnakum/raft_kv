@@ -17,8 +17,12 @@ Simulator::Simulator(int size, std::uint64_t seed,
 {
     for (int id = 1; id <= size; id++)
     {
-        nodes_.push_back(
-            Core(make_config(size, id, seed), DurableState()));
+        Config config = make_config(size, id, seed);
+        configs_.push_back(config);
+        nodes_.push_back(Core(config, DurableState()));
+        saved_.push_back(DurableState());
+        up_.push_back(true);
+        restart_count_.push_back(0);
         applied_.push_back(std::vector<LogEntry>());
     }
 }
@@ -33,6 +37,10 @@ void Simulator::run_ticks(int count)
 
 bool Simulator::propose(std::uint64_t id, const std::string &command)
 {
+    if (is_up(id) == false)
+    {
+        return false;
+    }
     handle(id, nodes_[id - 1].propose(command));
     deliver_due();
     return true;
@@ -55,6 +63,10 @@ std::uint64_t Simulator::leader_id() const
     for (std::uint64_t id = 1; id <= nodes_.size(); id++)
     {
         const Core &node = nodes_[id - 1];
+        if (up_[id - 1] == false)
+        {
+            continue;
+        }
         if (node.role() == Role::Leader && node.term() >= best_term)
         {
             best = id;
@@ -100,20 +112,104 @@ const std::string &Simulator::violation() const
     return violation_;
 }
 
+void Simulator::crash(std::uint64_t id)
+{
+    if (is_up(id) == false)
+    {
+        return;
+    }
+    const Core &node = nodes_[id - 1];
+    DurableState state;
+    state.term = node.term();
+    state.voted_for = node.voted_for();
+    state.log = node.log();
+    saved_[id - 1] = state;
+    up_[id - 1] = false;
+    applied_[id - 1].clear();
+    stats_.crashes++;
+}
+
+void Simulator::restart(std::uint64_t id)
+{
+    if (is_up(id))
+    {
+        return;
+    }
+    restart_count_[id - 1]++;
+    Config config = configs_[id - 1];
+    config.seed += restart_count_[id - 1] * 1000003;
+    nodes_[id - 1] = Core(config, saved_[id - 1]);
+    up_[id - 1] = true;
+    stats_.restarts++;
+}
+
+void Simulator::partition(
+    const std::vector<std::set<std::uint64_t>> &groups)
+{
+    group_of_.clear();
+    int number = 1;
+    for (const std::set<std::uint64_t> &group : groups)
+    {
+        for (std::uint64_t id : group)
+        {
+            group_of_[id] = number;
+        }
+        number++;
+    }
+    stats_.partitions++;
+}
+
+void Simulator::heal()
+{
+    group_of_.clear();
+}
+
+bool Simulator::is_up(std::uint64_t id) const
+{
+    return up_[id - 1];
+}
+
+bool Simulator::is_partitioned() const
+{
+    return group_of_.empty() == false;
+}
+
+int Simulator::down_count() const
+{
+    int cnt = 0;
+    for (bool up : up_)
+    {
+        if (up == false)
+        {
+            cnt++;
+        }
+    }
+    return cnt;
+}
+
 bool Simulator::logs_are_equal() const
 {
-    const std::vector<LogEntry> &first = nodes_[0].log();
-    for (const Core &node : nodes_)
+    const std::vector<LogEntry> *first = nullptr;
+    for (std::uint64_t id = 1; id <= nodes_.size(); id++)
     {
-        const std::vector<LogEntry> &other = node.log();
-        if (first.size() != other.size())
+        if (up_[id - 1] == false)
+        {
+            continue;
+        }
+        const std::vector<LogEntry> &other = nodes_[id - 1].log();
+        if (first == nullptr)
+        {
+            first = &other;
+            continue;
+        }
+        if (first->size() != other.size())
         {
             return false;
         }
-        for (size_t i = 0; i < first.size(); i++)
+        for (size_t i = 0; i < other.size(); i++)
         {
-            bool same = first[i].term == other[i].term &&
-                        first[i].command == other[i].command;
+            bool same = (*first)[i].term == other[i].term &&
+                        (*first)[i].command == other[i].command;
             if (same == false)
             {
                 return false;
@@ -128,7 +224,10 @@ void Simulator::step_one_tick()
     now_++;
     for (std::uint64_t id = 1; id <= nodes_.size(); id++)
     {
-        handle(id, nodes_[id - 1].tick());
+        if (up_[id - 1])
+        {
+            handle(id, nodes_[id - 1].tick());
+        }
     }
     deliver_due();
     check_leaders();
@@ -183,6 +282,11 @@ void Simulator::deliver_due()
         Message m = first->second;
         pending_.erase(first);
         guard++;
+        if (is_up(m.to) == false || connected(m.from, m.to) == false)
+        {
+            stats_.lost++;
+            continue;
+        }
         stats_.delivered++;
         handle(m.to, nodes_[m.to - 1].step(m));
     }
@@ -212,7 +316,7 @@ void Simulator::check_leaders()
     for (std::uint64_t id = 1; id <= nodes_.size(); id++)
     {
         const Core &node = nodes_[id - 1];
-        if (node.role() != Role::Leader)
+        if (up_[id - 1] == false || node.role() != Role::Leader)
         {
             continue;
         }
@@ -235,6 +339,23 @@ void Simulator::fail(const std::string &text)
     {
         violation_ = "tick " + std::to_string(now_) + ": " + text;
     }
+}
+
+bool Simulator::connected(std::uint64_t a, std::uint64_t b) const
+{
+    int group_a = 0;
+    int group_b = 0;
+    auto found_a = group_of_.find(a);
+    if (found_a != group_of_.end())
+    {
+        group_a = found_a->second;
+    }
+    auto found_b = group_of_.find(b);
+    if (found_b != group_of_.end())
+    {
+        group_b = found_b->second;
+    }
+    return group_a == group_b;
 }
 
 bool Simulator::roll(std::uint64_t per_mille)

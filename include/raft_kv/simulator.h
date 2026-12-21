@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,6 +27,10 @@ struct SimStats
     std::uint64_t dropped = 0;
     std::uint64_t duplicated = 0;
     std::uint64_t delivered = 0;
+    std::uint64_t lost = 0;
+    std::uint64_t crashes = 0;
+    std::uint64_t restarts = 0;
+    std::uint64_t partitions = 0;
 };
 
 class Simulator
@@ -37,6 +42,14 @@ class Simulator
     void run_ticks(int count);
     bool propose(std::uint64_t id, const std::string &command);
     bool propose_on_leader(const std::string &command);
+    void crash(std::uint64_t id);
+    void restart(std::uint64_t id);
+    void
+    partition(const std::vector<std::set<std::uint64_t>> &groups);
+    void heal();
+    bool is_up(std::uint64_t id) const;
+    bool is_partitioned() const;
+    int down_count() const;
 
     std::uint64_t leader_id() const;
     std::uint64_t now() const;
@@ -58,10 +71,16 @@ class Simulator
     void check_leaders();
     void fail(const std::string &text);
     bool roll(std::uint64_t per_mille);
+    bool connected(std::uint64_t a, std::uint64_t b) const;
 
     NetworkConfig network_;
     Random network_random_;
     std::vector<Core> nodes_;
+    std::vector<Config> configs_;
+    std::vector<DurableState> saved_;
+    std::vector<bool> up_;
+    std::vector<std::uint64_t> restart_count_;
+    std::map<std::uint64_t, int> group_of_;
     std::vector<std::vector<LogEntry>> applied_;
     std::map<std::pair<std::uint64_t, std::uint64_t>, Message>
         pending_;
