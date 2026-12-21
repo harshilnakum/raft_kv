@@ -21,6 +21,15 @@ struct NetworkConfig
     std::uint64_t duplicate_per_mille = 0;
 };
 
+struct FaultPlan
+{
+    std::uint64_t partition_per_mille = 0;
+    std::uint64_t heal_per_mille = 0;
+    std::uint64_t crash_per_mille = 0;
+    std::uint64_t restart_per_mille = 0;
+    int max_down = 1;
+};
+
 struct SimStats
 {
     std::uint64_t sent = 0;
@@ -40,6 +49,8 @@ class Simulator
               const NetworkConfig &network = NetworkConfig());
 
     void run_ticks(int count);
+    void run_ticks_with_faults(int count, const FaultPlan &plan);
+    void recover_everything();
     bool propose(std::uint64_t id, const std::string &command);
     bool propose_on_leader(const std::string &command);
     void crash(std::uint64_t id);
@@ -60,6 +71,7 @@ class Simulator
     const SimStats &stats() const;
     const std::string &violation() const;
     bool logs_are_equal() const;
+    bool logs_match_by_index_and_term() const;
 
   private:
     void step_one_tick();
@@ -70,11 +82,15 @@ class Simulator
     void record_applied(std::uint64_t id, const LogEntry &entry);
     void check_leaders();
     void fail(const std::string &text);
-    bool roll(std::uint64_t per_mille);
+    bool roll(Random &random, std::uint64_t per_mille);
+    void inject_faults(const FaultPlan &plan);
+    void split_randomly();
+    std::uint64_t pick_node(bool want_up);
     bool connected(std::uint64_t a, std::uint64_t b) const;
 
     NetworkConfig network_;
     Random network_random_;
+    Random fault_random_;
     std::vector<Core> nodes_;
     std::vector<Config> configs_;
     std::vector<DurableState> saved_;

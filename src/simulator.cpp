@@ -12,8 +12,8 @@ Config make_config(int size, int id, std::uint64_t seed);
 
 Simulator::Simulator(int size, std::uint64_t seed,
                      const NetworkConfig &network)
-    : network_(network), network_random_(seed * 7 + 1), now_(0),
-      sequence_(0)
+    : network_(network), network_random_(seed * 7 + 1),
+      fault_random_(seed * 13 + 2), now_(0), sequence_(0)
 {
     for (int id = 1; id <= size; id++)
     {
@@ -110,6 +110,107 @@ const SimStats &Simulator::stats() const
 const std::string &Simulator::violation() const
 {
     return violation_;
+}
+
+void Simulator::run_ticks_with_faults(int count,
+                                      const FaultPlan &plan)
+{
+    for (int i = 0; i < count; i++)
+    {
+        inject_faults(plan);
+        step_one_tick();
+    }
+}
+
+void Simulator::recover_everything()
+{
+    heal();
+    for (std::uint64_t id = 1; id <= nodes_.size(); id++)
+    {
+        restart(id);
+    }
+}
+
+void Simulator::inject_faults(const FaultPlan &plan)
+{
+    if (is_partitioned() == false &&
+        roll(fault_random_, plan.partition_per_mille))
+    {
+        split_randomly();
+    }
+    else if (is_partitioned() &&
+             roll(fault_random_, plan.heal_per_mille))
+    {
+        heal();
+    }
+    if (down_count() < plan.max_down && down_count() < size() &&
+        roll(fault_random_, plan.crash_per_mille))
+    {
+        crash(pick_node(true));
+    }
+    else if (down_count() > 0 &&
+             roll(fault_random_, plan.restart_per_mille))
+    {
+        restart(pick_node(false));
+    }
+}
+
+void Simulator::split_randomly()
+{
+    std::set<std::uint64_t> first;
+    std::set<std::uint64_t> second;
+    for (std::uint64_t id = 1; id <= nodes_.size(); id++)
+    {
+        if (fault_random_.range(0, 1) == 0)
+        {
+            first.insert(id);
+        }
+        else
+        {
+            second.insert(id);
+        }
+    }
+    if (first.empty() || second.empty())
+    {
+        return;
+    }
+    partition({first, second});
+}
+
+std::uint64_t Simulator::pick_node(bool want_up)
+{
+    std::vector<std::uint64_t> choices;
+    for (std::uint64_t id = 1; id <= nodes_.size(); id++)
+    {
+        if (up_[id - 1] == want_up)
+        {
+            choices.push_back(id);
+        }
+    }
+    return choices[fault_random_.range(0, choices.size() - 1)];
+}
+
+bool Simulator::logs_match_by_index_and_term() const
+{
+    for (const Core &a : nodes_)
+    {
+        for (const Core &b : nodes_)
+        {
+            for (const LogEntry &x : a.log())
+            {
+                if (x.index > b.log().size())
+                {
+                    continue;
+                }
+                const LogEntry &y = b.log()[x.index - 1];
+                if (x.term == y.term && x.command != y.command)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
 }
 
 void Simulator::crash(std::uint64_t id)
@@ -248,13 +349,13 @@ void Simulator::handle(std::uint64_t id, const Output &out)
 void Simulator::send(const Message &m)
 {
     stats_.sent++;
-    if (roll(network_.drop_per_mille))
+    if (roll(network_random_, network_.drop_per_mille))
     {
         stats_.dropped++;
         return;
     }
     enqueue(m);
-    if (roll(network_.duplicate_per_mille))
+    if (roll(network_random_, network_.duplicate_per_mille))
     {
         stats_.duplicated++;
         enqueue(m);
@@ -358,13 +459,13 @@ bool Simulator::connected(std::uint64_t a, std::uint64_t b) const
     return group_a == group_b;
 }
 
-bool Simulator::roll(std::uint64_t per_mille)
+bool Simulator::roll(Random &random, std::uint64_t per_mille)
 {
     if (per_mille == 0)
     {
         return false;
     }
-    return network_random_.range(0, 999) < per_mille;
+    return random.range(0, 999) < per_mille;
 }
 
 namespace

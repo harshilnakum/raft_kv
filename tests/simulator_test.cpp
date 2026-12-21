@@ -8,6 +8,7 @@
 #include "kv_helpers.h"
 #include "raft_kv/simulator.h"
 
+using raft_kv::FaultPlan;
 using raft_kv::LogEntry;
 using raft_kv::NetworkConfig;
 using raft_kv::Simulator;
@@ -20,6 +21,9 @@ NetworkConfig make_network(std::uint64_t low, std::uint64_t high,
                            std::uint64_t drop, std::uint64_t dup);
 bool same_run(const Simulator &a, const Simulator &b);
 void drive(Simulator &sim, int rounds);
+FaultPlan make_plan(int max_down);
+void run_campaign(Simulator &sim, int rounds, const FaultPlan &plan);
+std::string finish_and_check(Simulator &sim);
 bool has_command(const std::vector<LogEntry> &log,
                  const std::string &command);
 std::set<std::uint64_t> others(int size, std::uint64_t skip);
@@ -309,6 +313,80 @@ TEST(SimulatorFaults, CrashAndRestartAreCounted)
     EXPECT_EQ(sim.stats().restarts, 1u);
 }
 
+TEST(SimulatorCampaign, ThreeNodesSurviveRandomFaultsOver100Seeds)
+{
+    for (std::uint64_t seed = 1; seed <= 100; seed++)
+    {
+        Simulator sim(3, seed, make_network(0, 6, 50, 50));
+        run_campaign(sim, 60, make_plan(1));
+        EXPECT_EQ(sim.violation(), "") << "seed " << seed;
+        EXPECT_TRUE(sim.logs_match_by_index_and_term())
+            << "seed " << seed;
+        EXPECT_EQ(finish_and_check(sim), "") << "seed " << seed;
+    }
+}
+
+TEST(SimulatorCampaign, FiveNodesSurviveRandomFaultsOver40Seeds)
+{
+    for (std::uint64_t seed = 1; seed <= 40; seed++)
+    {
+        Simulator sim(5, seed, make_network(0, 6, 50, 50));
+        run_campaign(sim, 60, make_plan(2));
+        EXPECT_EQ(sim.violation(), "") << "seed " << seed;
+        EXPECT_TRUE(sim.logs_match_by_index_and_term())
+            << "seed " << seed;
+        EXPECT_EQ(finish_and_check(sim), "") << "seed " << seed;
+    }
+}
+
+TEST(SimulatorCampaign, TheFaultsReallyHappen)
+{
+    std::uint64_t crashes = 0;
+    std::uint64_t restarts = 0;
+    std::uint64_t partitions = 0;
+    std::uint64_t lost = 0;
+    for (std::uint64_t seed = 1; seed <= 20; seed++)
+    {
+        Simulator sim(3, seed, make_network(0, 6, 50, 50));
+        run_campaign(sim, 60, make_plan(1));
+        crashes += sim.stats().crashes;
+        restarts += sim.stats().restarts;
+        partitions += sim.stats().partitions;
+        lost += sim.stats().lost;
+    }
+    EXPECT_GT(crashes, 20u);
+    EXPECT_GT(restarts, 10u);
+    EXPECT_GT(partitions, 20u);
+    EXPECT_GT(lost, 100u);
+}
+
+TEST(SimulatorCampaign, NeverMoreNodesDownThanThePlanAllows)
+{
+    Simulator sim(5, 3, make_network(0, 3, 0, 0));
+    FaultPlan plan = make_plan(2);
+    plan.crash_per_mille = 500;
+    plan.restart_per_mille = 5;
+    for (int i = 0; i < 300; i++)
+    {
+        sim.run_ticks_with_faults(1, plan);
+        EXPECT_LE(sim.down_count(), 2);
+    }
+    EXPECT_EQ(sim.down_count(), 2);
+}
+
+TEST(SimulatorCampaign, SameSeedReplaysTheSameFaults)
+{
+    NetworkConfig network = make_network(0, 6, 50, 50);
+    Simulator a(3, 17, network);
+    Simulator b(3, 17, network);
+    run_campaign(a, 60, make_plan(1));
+    run_campaign(b, 60, make_plan(1));
+    EXPECT_TRUE(same_run(a, b));
+    EXPECT_EQ(a.stats().crashes, b.stats().crashes);
+    EXPECT_EQ(a.stats().partitions, b.stats().partitions);
+    EXPECT_EQ(a.stats().lost, b.stats().lost);
+}
+
 namespace
 {
 
@@ -381,6 +459,57 @@ std::set<std::uint64_t> others(int size, std::uint64_t skip)
         }
     }
     return result;
+}
+
+FaultPlan make_plan(int max_down)
+{
+    FaultPlan plan;
+    plan.partition_per_mille = 20;
+    plan.heal_per_mille = 40;
+    plan.crash_per_mille = 15;
+    plan.restart_per_mille = 40;
+    plan.max_down = max_down;
+    return plan;
+}
+
+void run_campaign(Simulator &sim, int rounds, const FaultPlan &plan)
+{
+    sim.run_ticks_with_faults(100, plan);
+    for (int i = 1; i <= rounds; i++)
+    {
+        std::string key = "k" + std::to_string(i % 4);
+        sim.propose_on_leader(
+            put(1, i, key, "v" + std::to_string(i)));
+        sim.run_ticks_with_faults(5, plan);
+    }
+}
+
+std::string finish_and_check(Simulator &sim)
+{
+    sim.recover_everything();
+    sim.run_ticks(400);
+    if (sim.leader_id() == 0)
+    {
+        return "no leader after recovery";
+    }
+    sim.propose_on_leader(put(2, 1, "final", "value"));
+    sim.run_ticks(400);
+    if (sim.logs_are_equal() == false)
+    {
+        return "logs differ after recovery";
+    }
+    if (sim.violation() != "")
+    {
+        return sim.violation();
+    }
+    for (std::uint64_t id = 2; id <= (std::uint64_t)sim.size(); id++)
+    {
+        if (sim.applied(id).size() != sim.applied(1).size())
+        {
+            return "applied counts differ after recovery";
+        }
+    }
+    return "";
 }
 
 } // namespace
