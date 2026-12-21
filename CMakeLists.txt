@@ -43,6 +43,7 @@ add_executable(
     tests/cluster_test.cpp
     tests/command_test.cpp
     tests/state_machine_test.cpp
+    tests/kv_cluster_test.cpp
 )
 target_link_libraries(raft_kv_tests raft_kv GTest::gtest_main)
 include(GoogleTest)
