@@ -36,3 +36,14 @@
 - To check the tests catch bugs, I removed the log freshness vote rule and the current-term commit rule on purpose. Tests failed each time.
 - 128 tests pass.
 - Next: key-value state machine, client dedupe and a commit index for reads.
+
+## Day 5, Dec 20
+
+- Added the command format and its decoder, with checks for every kind of bad input, including each shortened prefix of a valid command.
+- Added the key-value state machine with Put, Get and Delete. Get goes through the log.
+- Added the session table. A repeated command returns the first reply and does not run again, and an older sequence is ignored.
+- Cluster tests feed each node's applied log into a state machine. They check that every replica ends equal, that a retry after another client's write is skipped, and that a retry after a failover still runs once.
+- A random test with 40 seeds sends retries of old commands while nodes are cut off, then checks that all replicas are equal and that replaying the whole log again changes nothing.
+- Breaking the repeat check fails 7 tests.
+- 175 tests pass. The commit index and the committed-entry output were already done on Day 4.
+- Next: the simulator with a virtual network and fault injection.
