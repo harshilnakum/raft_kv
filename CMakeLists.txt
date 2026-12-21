@@ -14,6 +14,7 @@ add_library(
     src/random.cpp
     src/core.cpp
     src/command.cpp
+    src/state_machine.cpp
 )
 target_include_directories(raft_kv PUBLIC include)
 target_compile_options(raft_kv PRIVATE -Wall -Wextra -Wpedantic)
@@ -41,6 +42,7 @@ add_executable(
     tests/core_replication_test.cpp
     tests/cluster_test.cpp
     tests/command_test.cpp
+    tests/state_machine_test.cpp
 )
 target_link_libraries(raft_kv_tests raft_kv GTest::gtest_main)
 include(GoogleTest)
