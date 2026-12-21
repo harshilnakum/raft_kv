@@ -47,3 +47,13 @@
 - Breaking the repeat check fails 7 tests.
 - 175 tests pass. The commit index and the committed-entry output were already done on Day 4.
 - Next: the simulator with a virtual network and fault injection.
+
+## Day 6, Dec 21 (raft_kv)
+
+- Added `Simulator` to the library. It runs the cluster on ticks with a virtual network: random delay per message, drops, duplicates, and arrival order by tick.
+- Added partitions, and crash with restart. A restarted node keeps only its term, vote and log.
+- Added a fault plan with per-tick chances for partition, heal, crash and restart, and a limit on how many nodes can be down. Network and fault randomness use separate seeded generators.
+- The simulator checks one leader per term, that no index is applied with two different entries, and log matching.
+- Campaign tests run 100 three-node and 40 five-node seeds with faults, then heal everything and check that all logs agree and a new command commits.
+- 198 tests pass. Breaking the vote rule fails 11 tests. Ignoring partitions fails 3, and restarting without saved state fails 1. Breaking the current-term commit rule is not caught by the simulator.
+- Next: more tests of ReadIndex later, and the linearizability checker and invariants on Day 7.
