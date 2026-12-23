@@ -406,6 +406,10 @@ void Core::advance_commit(Output &out)
 
 void Core::commit_up_to(std::uint64_t index, Output &out)
 {
+    if (index <= commit_index_)
+    {
+        return;
+    }
     for (std::uint64_t i = commit_index_ + 1; i <= index; i++)
     {
         out.committed.push_back(state_.log[i - 1]);
