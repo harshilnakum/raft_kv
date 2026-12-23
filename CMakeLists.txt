@@ -51,6 +51,7 @@ add_executable(
     tests/simulator_test.cpp
     tests/linearizability_test.cpp
     tests/invariants_test.cpp
+    tests/history_test.cpp
 )
 target_link_libraries(raft_kv_tests raft_kv GTest::gtest_main)
 include(GoogleTest)
