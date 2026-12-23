@@ -41,7 +41,12 @@ bool Simulator::propose(std::uint64_t id, const std::string &command)
     {
         return false;
     }
-    handle(id, nodes_[id - 1].propose(command));
+    Output out = nodes_[id - 1].propose(command);
+    if (out.proposed_index != 0)
+    {
+        record_invoked(command);
+    }
+    handle(id, out);
     deliver_due();
     return true;
 }
@@ -236,6 +241,7 @@ void Simulator::restart(std::uint64_t id)
     {
         return;
     }
+    tracker_.forget_commit(id);
     restart_count_[id - 1]++;
     Config config = configs_[id - 1];
     config.seed += restart_count_[id - 1] * 1000003;
@@ -332,6 +338,7 @@ void Simulator::step_one_tick()
     }
     deliver_due();
     check_leaders();
+    check_invariants();
 }
 
 void Simulator::handle(std::uint64_t id, const Output &out)
@@ -397,6 +404,7 @@ void Simulator::record_applied(std::uint64_t id,
                                const LogEntry &entry)
 {
     applied_[id - 1].push_back(entry);
+    complete_operations(entry);
     auto found = committed_.find(entry.index);
     if (found == committed_.end())
     {
@@ -432,6 +440,93 @@ void Simulator::check_leaders()
                  " had two leaders");
         }
     }
+}
+
+void Simulator::check_invariants()
+{
+    for (std::uint64_t id = 1; id <= nodes_.size(); id++)
+    {
+        if (up_[id - 1] == false)
+        {
+            continue;
+        }
+        const Core &node = nodes_[id - 1];
+        NodeView view;
+        view.id = id;
+        view.role = node.role();
+        view.term = node.term();
+        view.voted_for = node.voted_for();
+        view.commit_index = node.commit_index();
+        view.log = &node.log();
+        std::string text = tracker_.observe(view);
+        if (text.empty() == false)
+        {
+            fail(text);
+        }
+    }
+}
+
+void Simulator::record_invoked(const std::string &command)
+{
+    Command decoded;
+    if (decode_command(command, decoded) == false)
+    {
+        return;
+    }
+    auto key = std::make_pair(decoded.client_id, decoded.sequence);
+    if (operation_of_.count(key) != 0)
+    {
+        return;
+    }
+    Operation op;
+    op.client_id = decoded.client_id;
+    op.sequence = decoded.sequence;
+    op.type = decoded.type;
+    op.key = decoded.key;
+    op.input = decoded.value;
+    op.invoke = now_;
+    operation_of_[key] = history_.size();
+    history_.push_back(op);
+}
+
+void Simulator::complete_operations(const LogEntry &entry)
+{
+    if (entry.index != reference_applied_ + 1)
+    {
+        return;
+    }
+    reference_applied_ = entry.index;
+    Reply reply = reference_.apply(entry.command);
+    Command decoded;
+    if (decode_command(entry.command, decoded) == false)
+    {
+        return;
+    }
+    if (reply.status != Status::Ok &&
+        reply.status != Status::NotFound)
+    {
+        return;
+    }
+    auto key = std::make_pair(decoded.client_id, decoded.sequence);
+    auto found = operation_of_.find(key);
+    if (found == operation_of_.end())
+    {
+        return;
+    }
+    Operation &op = history_[found->second];
+    if (op.completed)
+    {
+        return;
+    }
+    op.completed = true;
+    op.response = now_;
+    op.status = reply.status;
+    op.output = reply.value;
+}
+
+const History &Simulator::history() const
+{
+    return history_;
 }
 
 void Simulator::fail(const std::string &text)

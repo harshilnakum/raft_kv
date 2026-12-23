@@ -8,7 +8,10 @@
 #include <vector>
 
 #include "raft_kv/core.h"
+#include "raft_kv/history.h"
+#include "raft_kv/invariants.h"
 #include "raft_kv/random.h"
+#include "raft_kv/state_machine.h"
 
 namespace raft_kv
 {
@@ -70,6 +73,7 @@ class Simulator
     const std::vector<LogEntry> &applied(std::uint64_t id) const;
     const SimStats &stats() const;
     const std::string &violation() const;
+    const History &history() const;
     bool logs_are_equal() const;
     bool logs_match_by_index_and_term() const;
 
@@ -81,6 +85,9 @@ class Simulator
     void deliver_due();
     void record_applied(std::uint64_t id, const LogEntry &entry);
     void check_leaders();
+    void check_invariants();
+    void record_invoked(const std::string &command);
+    void complete_operations(const LogEntry &entry);
     void fail(const std::string &text);
     bool roll(Random &random, std::uint64_t per_mille);
     void inject_faults(const FaultPlan &plan);
@@ -102,6 +109,12 @@ class Simulator
         pending_;
     std::map<std::uint64_t, LogEntry> committed_;
     std::map<std::uint64_t, std::uint64_t> leader_of_term_;
+    InvariantTracker tracker_;
+    StateMachine reference_;
+    std::uint64_t reference_applied_ = 0;
+    History history_;
+    std::map<std::pair<std::uint64_t, std::uint64_t>, std::size_t>
+        operation_of_;
     SimStats stats_;
     std::string violation_;
     std::uint64_t now_;

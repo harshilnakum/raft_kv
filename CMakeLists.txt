@@ -16,6 +16,7 @@ add_library(
     src/command.cpp
     src/state_machine.cpp
     src/history.cpp
+    src/invariants.cpp
     src/linearizability.cpp
     src/simulator.cpp
 )
@@ -49,6 +50,7 @@ add_executable(
     tests/kv_cluster_test.cpp
     tests/simulator_test.cpp
     tests/linearizability_test.cpp
+    tests/invariants_test.cpp
 )
 target_link_libraries(raft_kv_tests raft_kv GTest::gtest_main)
 include(GoogleTest)
