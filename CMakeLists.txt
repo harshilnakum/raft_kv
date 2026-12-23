@@ -15,6 +15,8 @@ add_library(
     src/core.cpp
     src/command.cpp
     src/state_machine.cpp
+    src/history.cpp
+    src/linearizability.cpp
     src/simulator.cpp
 )
 target_include_directories(raft_kv PUBLIC include)
@@ -46,6 +48,7 @@ add_executable(
     tests/state_machine_test.cpp
     tests/kv_cluster_test.cpp
     tests/simulator_test.cpp
+    tests/linearizability_test.cpp
 )
 target_link_libraries(raft_kv_tests raft_kv GTest::gtest_main)
 include(GoogleTest)
