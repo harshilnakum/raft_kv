@@ -324,6 +324,22 @@ TEST(Leader, ReplyFromAnOldTermIsIgnored)
     EXPECT_EQ(core.match_index(2), 0u);
 }
 
+TEST(Append, AStaleRequestNeverLowersTheCommitIndex)
+{
+    DurableState state = state_with_log(1, 5, 1);
+    Core core(make_config(1), state);
+    core.step(append_request(1, 4, 1, 1, 1, 5));
+    ASSERT_EQ(core.commit_index(), 5u);
+
+    Output out = core.step(append_request(1, 1, 1, 1, 1, 7));
+    EXPECT_EQ(core.commit_index(), 5u);
+    EXPECT_TRUE(out.committed.empty());
+
+    out = core.step(append_request(1, 5, 1, 0, 1, 9));
+    EXPECT_EQ(core.commit_index(), 5u);
+    EXPECT_TRUE(out.committed.empty());
+}
+
 TEST(Leader, ReplyFromAnUnknownNodeIsIgnored)
 {
     Core core = make_leader(make_config(30), DurableState());

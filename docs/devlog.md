@@ -57,3 +57,14 @@
 - Campaign tests run 100 three-node and 40 five-node seeds with faults, then heal everything and check that all logs agree and a new command commits.
 - 198 tests pass. Breaking the vote rule fails 11 tests. Ignoring partitions fails 3, and restarting without saved state fails 1. Breaking the current-term commit rule is not caught by the simulator.
 - Next: more tests of ReadIndex later, and the linearizability checker and invariants on Day 7.
+
+## Day 7, Dec 23 (raft_kv)
+
+- Added `History` and `check_linearizable`. The checker splits by key and runs a Wing and Gong search with a memo. Pending operations are optional, and a key with more than 60 operations is reported as too large.
+- Added `InvariantTracker` and wired it into the simulator. After every tick it checks term, vote, commit index, committed entries and leader completeness for each node that is up.
+- The simulator records the history. An operation starts when a leader accepts the command and ends when its index is first applied, with the reply taken from a reference state machine. Retries of the same client and sequence stay one operation.
+- The invariant checks found a real bug in the core. A stale AppendEntries could lower a follower's commit index and cause entries to be handed to the state machine again. Fixed, with a unit test that fails without the fix.
+- Campaigns with 3 or 4 clients, retries and faults run over 100 three-node and 40 five-node seeds, and every history is linearizable. A hand-built stale read is rejected.
+- 257 tests pass. Breaking the vote rule or the quorum count fails campaign tests. Breaking the current-term commit rule is still missed by the random campaigns and caught by a core unit test.
+- Next: bug triage and seeded campaigns on Day 8.
+
