@@ -53,6 +53,7 @@ add_executable(
     tests/invariants_test.cpp
     tests/history_test.cpp
     tests/campaign.cpp
+    tests/hunt_test.cpp
 )
 target_include_directories(raft_kv_tests PRIVATE tests)
 target_link_libraries(raft_kv_tests raft_kv GTest::gtest_main)

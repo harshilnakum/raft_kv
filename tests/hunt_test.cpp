@@ -1,0 +1,173 @@
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "campaign.h"
+#include "raft_kv/linearizability.h"
+#include "raft_kv/random.h"
+#include "raft_kv/simulator.h"
+
+using raft_kv::check_linearizable;
+using raft_kv::FaultPlan;
+using raft_kv::NetworkConfig;
+using raft_kv::NodeSettings;
+using raft_kv::Random;
+using raft_kv::Simulator;
+using raft_kv::Verdict;
+using raft_kv_test::Client;
+using raft_kv_test::drive_clients;
+using raft_kv_test::make_clients;
+using raft_kv_test::seed_count;
+
+namespace
+{
+
+struct Hunt
+{
+    int size = 3;
+    NetworkConfig network;
+    NodeSettings settings;
+    FaultPlan plan;
+    int clients = 3;
+    int rounds = 80;
+    std::uint64_t stale_retry_per_mille = 0;
+};
+
+Hunt leader_crash_hunt();
+Hunt slow_network_hunt();
+Hunt stale_retry_hunt();
+std::string run_hunt(const Hunt &hunt, std::uint64_t seed,
+                     Simulator &sim);
+
+} // namespace
+
+TEST(Hunt, ClustersWithTinyBatchesSurviveLeaderCrashes)
+{
+    Hunt hunt = leader_crash_hunt();
+    for (std::uint64_t seed = 1;
+         seed <= (std::uint64_t)seed_count(300); seed++)
+    {
+        Simulator sim(hunt.size, seed, hunt.network, hunt.settings);
+        EXPECT_EQ(run_hunt(hunt, seed, sim), "") << "seed " << seed;
+    }
+}
+
+TEST(Hunt, SlowNetworksKeepTheHistoryLinearizable)
+{
+    Hunt hunt = slow_network_hunt();
+    for (std::uint64_t seed = 1;
+         seed <= (std::uint64_t)seed_count(100); seed++)
+    {
+        Simulator sim(hunt.size, seed, hunt.network, hunt.settings);
+        EXPECT_EQ(run_hunt(hunt, seed, sim), "") << "seed " << seed;
+    }
+}
+
+TEST(Hunt, StaleRetriesNeverRunTwice)
+{
+    Hunt hunt = stale_retry_hunt();
+    for (std::uint64_t seed = 1;
+         seed <= (std::uint64_t)seed_count(100); seed++)
+    {
+        Simulator sim(hunt.size, seed, hunt.network, hunt.settings);
+        EXPECT_EQ(run_hunt(hunt, seed, sim), "") << "seed " << seed;
+    }
+}
+
+TEST(Hunt, TheLeaderCrashHuntReallyCrashesLeaders)
+{
+    Hunt hunt = leader_crash_hunt();
+    std::uint64_t leader_crashes = 0;
+    std::uint64_t elections = 0;
+    for (std::uint64_t seed = 1; seed <= 20; seed++)
+    {
+        Simulator sim(hunt.size, seed, hunt.network, hunt.settings);
+        run_hunt(hunt, seed, sim);
+        leader_crashes += sim.stats().leader_crashes;
+        elections += sim.node(1).term();
+    }
+    EXPECT_GT(leader_crashes, 50u);
+    EXPECT_GT(elections, 200u);
+}
+
+namespace
+{
+
+Hunt leader_crash_hunt()
+{
+    Hunt hunt;
+    hunt.size = 5;
+    hunt.network.max_delay = 2;
+    hunt.network.drop_per_mille = 150;
+    hunt.network.duplicate_per_mille = 30;
+    hunt.settings.max_entries_per_message = 1;
+    hunt.plan.partition_per_mille = 10;
+    hunt.plan.heal_per_mille = 40;
+    hunt.plan.crash_per_mille = 10;
+    hunt.plan.crash_leader_per_mille = 100;
+    hunt.plan.restart_per_mille = 30;
+    hunt.plan.max_down = 2;
+    hunt.clients = 4;
+    hunt.rounds = 200;
+    return hunt;
+}
+
+Hunt slow_network_hunt()
+{
+    Hunt hunt;
+    hunt.size = 5;
+    hunt.network.max_delay = 60;
+    hunt.network.drop_per_mille = 50;
+    hunt.network.duplicate_per_mille = 300;
+    hunt.plan.partition_per_mille = 10;
+    hunt.plan.heal_per_mille = 40;
+    hunt.plan.crash_per_mille = 10;
+    hunt.plan.crash_leader_per_mille = 30;
+    hunt.plan.restart_per_mille = 30;
+    hunt.plan.max_down = 2;
+    hunt.clients = 4;
+    hunt.rounds = 120;
+    return hunt;
+}
+
+Hunt stale_retry_hunt()
+{
+    Hunt hunt;
+    hunt.size = 3;
+    hunt.network.max_delay = 6;
+    hunt.network.drop_per_mille = 50;
+    hunt.network.duplicate_per_mille = 50;
+    hunt.plan.partition_per_mille = 20;
+    hunt.plan.heal_per_mille = 40;
+    hunt.plan.crash_per_mille = 15;
+    hunt.plan.restart_per_mille = 40;
+    hunt.plan.max_down = 1;
+    hunt.stale_retry_per_mille = 400;
+    return hunt;
+}
+
+std::string run_hunt(const Hunt &hunt, std::uint64_t seed,
+                     Simulator &sim)
+{
+    Random random(seed * 15485863);
+    std::vector<Client> clients = make_clients(hunt.clients);
+    sim.run_ticks_with_faults(100, hunt.plan);
+    drive_clients(sim, clients, random, hunt.rounds, hunt.plan,
+                  hunt.stale_retry_per_mille);
+    sim.recover_everything();
+    sim.run_ticks(600);
+    if (sim.violation() != "")
+    {
+        return sim.violation();
+    }
+    raft_kv::CheckResult result = check_linearizable(sim.history());
+    if (result.verdict != Verdict::Linearizable)
+    {
+        return "not linearizable: " + result.detail;
+    }
+    return "";
+}
+
+} // namespace
