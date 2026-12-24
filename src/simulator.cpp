@@ -6,18 +6,20 @@ namespace raft_kv
 namespace
 {
 
-Config make_config(int size, int id, std::uint64_t seed);
+Config make_config(int size, int id, std::uint64_t seed,
+                   const NodeSettings &settings);
 
 } // namespace
 
 Simulator::Simulator(int size, std::uint64_t seed,
-                     const NetworkConfig &network)
+                     const NetworkConfig &network,
+                     const NodeSettings &settings)
     : network_(network), network_random_(seed * 7 + 1),
       fault_random_(seed * 13 + 2), now_(0), sequence_(0)
 {
     for (int id = 1; id <= size; id++)
     {
-        Config config = make_config(size, id, seed);
+        Config config = make_config(size, id, seed, settings);
         configs_.push_back(config);
         nodes_.push_back(Core(config, DurableState()));
         saved_.push_back(DurableState());
@@ -148,8 +150,15 @@ void Simulator::inject_faults(const FaultPlan &plan)
     {
         heal();
     }
-    if (down_count() < plan.max_down && down_count() < size() &&
-        roll(fault_random_, plan.crash_per_mille))
+    std::uint64_t leader = leader_id();
+    if (leader != 0 && down_count() < plan.max_down &&
+        roll(fault_random_, plan.crash_leader_per_mille))
+    {
+        crash(leader);
+        stats_.leader_crashes++;
+    }
+    else if (down_count() < plan.max_down && down_count() < size() &&
+             roll(fault_random_, plan.crash_per_mille))
     {
         crash(pick_node(true));
     }
@@ -224,12 +233,6 @@ void Simulator::crash(std::uint64_t id)
     {
         return;
     }
-    const Core &node = nodes_[id - 1];
-    DurableState state;
-    state.term = node.term();
-    state.voted_for = node.voted_for();
-    state.log = node.log();
-    saved_[id - 1] = state;
     up_[id - 1] = false;
     applied_[id - 1].clear();
     stats_.crashes++;
@@ -341,8 +344,28 @@ void Simulator::step_one_tick()
     check_invariants();
 }
 
+void Simulator::save_to_disk(std::uint64_t id, const Output &out)
+{
+    DurableState &disk = saved_[id - 1];
+    if (out.persist_term_vote)
+    {
+        disk.term = nodes_[id - 1].term();
+        disk.voted_for = nodes_[id - 1].voted_for();
+    }
+    if (out.truncate_from != 0 &&
+        disk.log.size() >= out.truncate_from)
+    {
+        disk.log.resize(out.truncate_from - 1);
+    }
+    for (const LogEntry &entry : out.append_entries)
+    {
+        disk.log.push_back(entry);
+    }
+}
+
 void Simulator::handle(std::uint64_t id, const Output &out)
 {
+    save_to_disk(id, out);
     for (const Message &m : out.messages)
     {
         send(m);
@@ -566,11 +589,16 @@ bool Simulator::roll(Random &random, std::uint64_t per_mille)
 namespace
 {
 
-Config make_config(int size, int id, std::uint64_t seed)
+Config make_config(int size, int id, std::uint64_t seed,
+                   const NodeSettings &settings)
 {
     Config config;
     config.id = id;
     config.seed = seed * 100 + id;
+    config.min_timeout = settings.min_timeout;
+    config.max_timeout = settings.max_timeout;
+    config.heartbeat_ticks = settings.heartbeat_ticks;
+    config.max_entries_per_message = settings.max_entries_per_message;
     for (int peer = 1; peer <= size; peer++)
     {
         if (peer != id)

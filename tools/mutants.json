@@ -1,0 +1,188 @@
+[
+  {
+    "name": "vote-ignores-log",
+    "file": "src/core.cpp",
+    "old": "granted = is_up_to_date(state_, m);",
+    "new": "granted = true;"
+  },
+  {
+    "name": "vote-twice-in-a-term",
+    "file": "src/core.cpp",
+    "old": "state_.voted_for == 0 || state_.voted_for == m.from;",
+    "new": "true;"
+  },
+  {
+    "name": "vote-for-an-old-term",
+    "file": "src/core.cpp",
+    "old": "if (m.term == state_.term && can_vote)",
+    "new": "if (can_vote)"
+  },
+  {
+    "name": "log-check-ignores-term",
+    "file": "src/core.cpp",
+    "old": "return m.last_log_index >= last_index(state);\n}",
+    "new": "return true;\n}"
+  },
+  {
+    "name": "log-check-ignores-length",
+    "file": "src/core.cpp",
+    "old": "return m.last_log_index >= last_index(state);",
+    "new": "return m.last_log_index + 3 >= last_index(state);"
+  },
+  {
+    "name": "quorum-one-short",
+    "file": "src/core.cpp",
+    "old": "return (config_.peers.size() + 1) / 2 + 1;",
+    "new": "return (config_.peers.size() + 1) / 2;"
+  },
+  {
+    "name": "quorum-not-counting-self",
+    "file": "src/core.cpp",
+    "old": "std::uint64_t count = 1;",
+    "new": "std::uint64_t count = 0;"
+  },
+  {
+    "name": "commit-old-term-by-count",
+    "file": "src/core.cpp",
+    "old": "if (term_at(n) != state_.term)",
+    "new": "if (n == 0)"
+  },
+  {
+    "name": "follower-commits-past-match",
+    "file": "src/core.cpp",
+    "old": "commit_up_to(std::min(m.leader_commit, matched), out);",
+    "new": "commit_up_to(m.leader_commit, out);"
+  },
+  {
+    "name": "leader-sends-last-index-as-commit",
+    "file": "src/core.cpp",
+    "old": "m.leader_commit = commit_index_;",
+    "new": "m.leader_commit = last_index(state_);"
+  },
+  {
+    "name": "no-truncate-on-conflict",
+    "file": "src/core.cpp",
+    "old": "state_.log.resize(entry.index - 1);",
+    "new": "continue;"
+  },
+  {
+    "name": "keep-conflicting-entry",
+    "file": "src/core.cpp",
+    "old": "if (term_at(entry.index) == entry.term)",
+    "new": "if (true)"
+  },
+  {
+    "name": "accept-stale-append",
+    "file": "src/core.cpp",
+    "old": "if (m.term < state_.term)\n    {\n        out.messages.push_back(reply);",
+    "new": "if (false)\n    {\n        out.messages.push_back(reply);"
+  },
+  {
+    "name": "skip-prev-log-check",
+    "file": "src/core.cpp",
+    "old": "if (log_matches(state_, m.prev_log_index, m.prev_log_term) ==\n        false)",
+    "new": "if (false)"
+  },
+  {
+    "name": "vote-not-saved",
+    "file": "src/core.cpp",
+    "old": "state_.voted_for = m.from;\n        out.persist_term_vote = true;",
+    "new": "state_.voted_for = m.from;"
+  },
+  {
+    "name": "own-vote-not-saved",
+    "file": "src/core.cpp",
+    "old": "out.persist_term_vote = true;\n\n    if (votes_.size() >= majority())",
+    "new": "\n    if (votes_.size() >= majority())"
+  },
+  {
+    "name": "new-term-keeps-old-vote",
+    "file": "src/core.cpp",
+    "old": "state_.voted_for = 0;\n        out.persist_term_vote = true;",
+    "new": "out.persist_term_vote = true;"
+  },
+  {
+    "name": "rejections-count-as-votes",
+    "file": "src/core.cpp",
+    "old": "if (m.success == false)\n    {\n        return;\n    }\n\n    votes_.insert",
+    "new": "votes_.insert"
+  },
+  {
+    "name": "append-reply-ignores-term",
+    "file": "src/core.cpp",
+    "old": "if (role_ != Role::Leader || m.term != state_.term)",
+    "new": "if (role_ != Role::Leader)"
+  },
+  {
+    "name": "match-index-goes-backwards",
+    "file": "src/core.cpp",
+    "old": "std::max(match_index_[m.from], m.match_index);",
+    "new": "m.match_index;"
+  },
+  {
+    "name": "leader-without-noop",
+    "file": "src/core.cpp",
+    "old": "state_.log.push_back(noop);\n    out.append_entries.push_back(noop);",
+    "new": "(void)noop;"
+  },
+  {
+    "name": "heartbeat-does-not-reset-timer",
+    "file": "src/core.cpp",
+    "old": "become_follower(m.term, out);\n    leader_id_ = m.from;",
+    "new": "leader_id_ = m.from;"
+  },
+  {
+    "name": "wrong-backoff-hint",
+    "file": "src/core.cpp",
+    "old": "std::uint64_t hint = m.prev_log_index - 1;",
+    "new": "std::uint64_t hint = m.prev_log_index;"
+  },
+  {
+    "name": "repeat-command-runs-again",
+    "file": "src/state_machine.cpp",
+    "old": "if (command.sequence == session.sequence)",
+    "new": "if (false)"
+  },
+  {
+    "name": "old-sequence-runs",
+    "file": "src/state_machine.cpp",
+    "old": "if (command.sequence < session.sequence)",
+    "new": "if (false)"
+  },
+  {
+    "name": "get-misses-the-log-order",
+    "file": "src/state_machine.cpp",
+    "old": "reply.value = found->second;\n        return reply;",
+    "new": "reply.value = found->second;\n        data_.erase(found);\n        return reply;"
+  },
+  {
+    "name": "noop-not-saved",
+    "file": "src/core.cpp",
+    "old": "state_.log.push_back(noop);\n    out.append_entries.push_back(noop);",
+    "new": "state_.log.push_back(noop);"
+  },
+  {
+    "name": "proposal-not-saved",
+    "file": "src/core.cpp",
+    "old": "out.append_entries.push_back(entry);\n    out.proposed_index = entry.index;",
+    "new": "out.proposed_index = entry.index;"
+  },
+  {
+    "name": "stored-entry-not-saved",
+    "file": "src/core.cpp",
+    "old": "state_.log.push_back(entry);\n        out.append_entries.push_back(entry);",
+    "new": "state_.log.push_back(entry);"
+  },
+  {
+    "name": "truncation-not-saved",
+    "file": "src/core.cpp",
+    "old": "out.truncate_from = entry.index;",
+    "new": ";"
+  },
+  {
+    "name": "term-change-not-saved",
+    "file": "src/core.cpp",
+    "old": "state_.voted_for = 0;\n        out.persist_term_vote = true;\n    }\n    role_ = Role::Follower;",
+    "new": "state_.voted_for = 0;\n    }\n    role_ = Role::Follower;"
+  }
+]

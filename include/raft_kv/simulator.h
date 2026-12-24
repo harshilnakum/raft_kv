@@ -24,11 +24,20 @@ struct NetworkConfig
     std::uint64_t duplicate_per_mille = 0;
 };
 
+struct NodeSettings
+{
+    std::uint64_t min_timeout = 10;
+    std::uint64_t max_timeout = 20;
+    std::uint64_t heartbeat_ticks = 3;
+    std::uint64_t max_entries_per_message = 64;
+};
+
 struct FaultPlan
 {
     std::uint64_t partition_per_mille = 0;
     std::uint64_t heal_per_mille = 0;
     std::uint64_t crash_per_mille = 0;
+    std::uint64_t crash_leader_per_mille = 0;
     std::uint64_t restart_per_mille = 0;
     int max_down = 1;
 };
@@ -41,6 +50,7 @@ struct SimStats
     std::uint64_t delivered = 0;
     std::uint64_t lost = 0;
     std::uint64_t crashes = 0;
+    std::uint64_t leader_crashes = 0;
     std::uint64_t restarts = 0;
     std::uint64_t partitions = 0;
 };
@@ -49,7 +59,8 @@ class Simulator
 {
   public:
     Simulator(int size, std::uint64_t seed,
-              const NetworkConfig &network = NetworkConfig());
+              const NetworkConfig &network = NetworkConfig(),
+              const NodeSettings &settings = NodeSettings());
 
     void run_ticks(int count);
     void run_ticks_with_faults(int count, const FaultPlan &plan);
@@ -80,6 +91,7 @@ class Simulator
   private:
     void step_one_tick();
     void handle(std::uint64_t id, const Output &out);
+    void save_to_disk(std::uint64_t id, const Output &out);
     void send(const Message &m);
     void enqueue(const Message &m);
     void deliver_due();
