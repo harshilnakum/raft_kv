@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "campaign.h"
 #include "kv_helpers.h"
 #include "raft_kv/linearizability.h"
 #include "raft_kv/random.h"
@@ -20,28 +21,21 @@ using raft_kv::Random;
 using raft_kv::Simulator;
 using raft_kv::Status;
 using raft_kv::Verdict;
+using raft_kv_test::Client;
 using raft_kv_test::del;
+using raft_kv_test::drive_clients;
+using raft_kv_test::find_op;
 using raft_kv_test::get;
+using raft_kv_test::make_clients;
 using raft_kv_test::put;
+using raft_kv_test::seed_count;
 
 namespace
 {
 
-struct Client
-{
-    std::uint64_t id = 0;
-    std::uint64_t sequence = 0;
-    std::string command;
-};
-
 NetworkConfig make_network();
 FaultPlan make_plan(int max_down);
 std::set<std::uint64_t> others(int size, std::uint64_t skip);
-const Operation *find_op(const History &history, std::uint64_t client,
-                         std::uint64_t sequence);
-std::string next_command(Random &random, Client &client);
-void drive_clients(Simulator &sim, std::vector<Client> &clients,
-                   Random &random, int rounds, const FaultPlan &plan);
 std::uint64_t pick_follower(const Simulator &sim);
 
 } // namespace
@@ -201,15 +195,12 @@ TEST(History, AReadOfAnOldValueAfterANewWriteIsCaught)
 
 TEST(HistoryCampaign, ThreeNodesStayLinearizableOver100Seeds)
 {
-    for (std::uint64_t seed = 1; seed <= 100; seed++)
+    for (std::uint64_t seed = 1;
+         seed <= (std::uint64_t)seed_count(100); seed++)
     {
         Simulator sim(3, seed, make_network());
         Random random(seed * 7919);
-        std::vector<Client> clients(3);
-        for (std::uint64_t i = 0; i < 3; i++)
-        {
-            clients[i].id = i + 1;
-        }
+        std::vector<Client> clients = make_clients(3);
         FaultPlan plan = make_plan(1);
         sim.run_ticks_with_faults(100, plan);
         drive_clients(sim, clients, random, 60, plan);
@@ -225,15 +216,12 @@ TEST(HistoryCampaign, ThreeNodesStayLinearizableOver100Seeds)
 
 TEST(HistoryCampaign, FiveNodesStayLinearizableOver40Seeds)
 {
-    for (std::uint64_t seed = 1; seed <= 40; seed++)
+    for (std::uint64_t seed = 1;
+         seed <= (std::uint64_t)seed_count(40); seed++)
     {
         Simulator sim(5, seed, make_network());
         Random random(seed * 104729);
-        std::vector<Client> clients(4);
-        for (std::uint64_t i = 0; i < 4; i++)
-        {
-            clients[i].id = i + 1;
-        }
+        std::vector<Client> clients = make_clients(4);
         FaultPlan plan = make_plan(2);
         sim.run_ticks_with_faults(100, plan);
         drive_clients(sim, clients, random, 60, plan);
@@ -256,11 +244,7 @@ TEST(HistoryCampaign, TheCampaignRecordsRealWork)
     {
         Simulator sim(3, seed, make_network());
         Random random(seed * 7919);
-        std::vector<Client> clients(3);
-        for (std::uint64_t i = 0; i < 3; i++)
-        {
-            clients[i].id = i + 1;
-        }
+        std::vector<Client> clients = make_clients(3);
         FaultPlan plan = make_plan(1);
         sim.run_ticks_with_faults(100, plan);
         drive_clients(sim, clients, random, 60, plan);
@@ -292,11 +276,7 @@ TEST(HistoryCampaign, SameSeedGivesTheSameHistory)
     {
         Simulator sim(3, 9, make_network());
         Random random(55);
-        std::vector<Client> clients(3);
-        for (std::uint64_t i = 0; i < 3; i++)
-        {
-            clients[i].id = i + 1;
-        }
+        std::vector<Client> clients = make_clients(3);
         FaultPlan plan = make_plan(1);
         sim.run_ticks_with_faults(100, plan);
         drive_clients(sim, clients, random, 30, plan);
@@ -346,58 +326,6 @@ std::set<std::uint64_t> others(int size, std::uint64_t skip)
         }
     }
     return ids;
-}
-
-const Operation *find_op(const History &history, std::uint64_t client,
-                         std::uint64_t sequence)
-{
-    for (const Operation &op : history)
-    {
-        if (op.client_id == client && op.sequence == sequence)
-        {
-            return &op;
-        }
-    }
-    return nullptr;
-}
-
-std::string next_command(Random &random, Client &client)
-{
-    client.sequence++;
-    std::string key = "k" + std::to_string(random.range(0, 7));
-    std::uint64_t pick = random.range(0, 9);
-    if (pick < 4)
-    {
-        std::string value = "v" + std::to_string(client.id) + "." +
-                            std::to_string(client.sequence);
-        return put(client.id, client.sequence, key, value);
-    }
-    if (pick < 8)
-    {
-        return get(client.id, client.sequence, key);
-    }
-    return del(client.id, client.sequence, key);
-}
-
-void drive_clients(Simulator &sim, std::vector<Client> &clients,
-                   Random &random, int rounds, const FaultPlan &plan)
-{
-    for (int i = 0; i < rounds; i++)
-    {
-        for (Client &client : clients)
-        {
-            const Operation *op =
-                find_op(sim.history(), client.id, client.sequence);
-            bool need_new = client.command.empty() ||
-                            (op != nullptr && op->completed);
-            if (need_new)
-            {
-                client.command = next_command(random, client);
-            }
-            sim.propose_on_leader(client.command);
-        }
-        sim.run_ticks_with_faults(4, plan);
-    }
 }
 
 std::uint64_t pick_follower(const Simulator &sim)
