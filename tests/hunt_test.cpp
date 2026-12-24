@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "campaign.h"
+#include "kv_helpers.h"
 #include "raft_kv/linearizability.h"
 #include "raft_kv/random.h"
 #include "raft_kv/simulator.h"
@@ -73,6 +74,52 @@ TEST(Hunt, StaleRetriesNeverRunTwice)
     {
         Simulator sim(hunt.size, seed, hunt.network, hunt.settings);
         EXPECT_EQ(run_hunt(hunt, seed, sim), "") << "seed " << seed;
+    }
+}
+
+TEST(Liveness, AHealthyClusterKeepsItsLeader)
+{
+    NetworkConfig network;
+    network.max_delay = 3;
+    for (std::uint64_t seed = 1;
+         seed <= (std::uint64_t)seed_count(60); seed++)
+    {
+        int size = 3 + 2 * (seed % 2);
+        Simulator sim(size, seed, network);
+        sim.run_ticks(300);
+        std::uint64_t leader = sim.leader_id();
+        ASSERT_NE(leader, 0u) << "seed " << seed;
+        std::uint64_t term = sim.node(leader).term();
+        sim.run_ticks(1000);
+        EXPECT_EQ(sim.leader_id(), leader) << "seed " << seed;
+        EXPECT_EQ(sim.node(leader).term(), term) << "seed " << seed;
+    }
+}
+
+TEST(Liveness, AMajorityKeepsCommittingWithOneNodeDown)
+{
+    NetworkConfig network;
+    network.max_delay = 3;
+    for (std::uint64_t seed = 1;
+         seed <= (std::uint64_t)seed_count(40); seed++)
+    {
+        Simulator sim(3, seed, network);
+        sim.run_ticks(300);
+        std::uint64_t leader = sim.leader_id();
+        ASSERT_NE(leader, 0u) << "seed " << seed;
+        std::uint64_t down = leader % 3 + 1;
+        sim.crash(down);
+        std::size_t before = sim.applied(leader).size();
+        for (std::uint64_t i = 1; i <= 10; i++)
+        {
+            sim.propose_on_leader(
+                raft_kv_test::put(1, i, "k", std::to_string(i)));
+            sim.run_ticks(5);
+        }
+        sim.run_ticks(100);
+        EXPECT_EQ(sim.leader_id(), leader) << "seed " << seed;
+        EXPECT_EQ(sim.applied(leader).size(), before + 10)
+            << "seed " << seed;
     }
 }
 
