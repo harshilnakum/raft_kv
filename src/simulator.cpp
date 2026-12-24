@@ -224,12 +224,6 @@ void Simulator::crash(std::uint64_t id)
     {
         return;
     }
-    const Core &node = nodes_[id - 1];
-    DurableState state;
-    state.term = node.term();
-    state.voted_for = node.voted_for();
-    state.log = node.log();
-    saved_[id - 1] = state;
     up_[id - 1] = false;
     applied_[id - 1].clear();
     stats_.crashes++;
@@ -341,8 +335,28 @@ void Simulator::step_one_tick()
     check_invariants();
 }
 
+void Simulator::save_to_disk(std::uint64_t id, const Output &out)
+{
+    DurableState &disk = saved_[id - 1];
+    if (out.persist_term_vote)
+    {
+        disk.term = nodes_[id - 1].term();
+        disk.voted_for = nodes_[id - 1].voted_for();
+    }
+    if (out.truncate_from != 0 &&
+        disk.log.size() >= out.truncate_from)
+    {
+        disk.log.resize(out.truncate_from - 1);
+    }
+    for (const LogEntry &entry : out.append_entries)
+    {
+        disk.log.push_back(entry);
+    }
+}
+
 void Simulator::handle(std::uint64_t id, const Output &out)
 {
+    save_to_disk(id, out);
     for (const Message &m : out.messages)
     {
         send(m);

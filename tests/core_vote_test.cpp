@@ -45,6 +45,29 @@ TEST(Vote, GrantsFirstCandidate)
     EXPECT_TRUE(out.persist_term_vote);
 }
 
+TEST(Vote, GrantingInTheCurrentTermMustBeSaved)
+{
+    DurableState state;
+    state.term = 4;
+    Core core(make_config(2), state);
+    Output out = core.step(vote_request(2, 4, 0, 0));
+    ASSERT_EQ(out.messages.size(), 1u);
+    EXPECT_TRUE(out.messages[0].success);
+    EXPECT_EQ(core.voted_for(), 2u);
+    EXPECT_TRUE(out.persist_term_vote);
+}
+
+TEST(Vote, RejectingInTheCurrentTermSavesNothing)
+{
+    DurableState state;
+    state.term = 4;
+    state.voted_for = 3;
+    Core core(make_config(2), state);
+    Output out = core.step(vote_request(2, 4, 0, 0));
+    EXPECT_FALSE(out.messages[0].success);
+    EXPECT_FALSE(out.persist_term_vote);
+}
+
 TEST(Vote, RejectsStaleTerm)
 {
     DurableState state;

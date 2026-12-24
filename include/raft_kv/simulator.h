@@ -80,6 +80,7 @@ class Simulator
   private:
     void step_one_tick();
     void handle(std::uint64_t id, const Output &out);
+    void save_to_disk(std::uint64_t id, const Output &out);
     void send(const Message &m);
     void enqueue(const Message &m);
     void deliver_due();
