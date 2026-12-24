@@ -59,6 +59,14 @@ def test_one(mutant, jobs, limit, filter_text):
         os.utime(path)
 
 
+def count_verdict(results, verdict):
+    total = 0
+    for result in results:
+        if result["verdict"] == verdict:
+            total += 1
+    return total
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(prog="mutants")
     parser.add_argument("--list", default=os.path.join(ROOT, "tools", "mutants.json"))
@@ -71,7 +79,9 @@ def parse_args(argv):
 
 
 def main(argv=None):
-    args = parse_args(sys.argv[1:] if argv is None else argv)
+    if argv is None:
+        argv = sys.argv[1:]
+    args = parse_args(argv)
     mutants = json.load(open(args.list))
     chosen = []
     for mutant in mutants:
@@ -98,9 +108,9 @@ def main(argv=None):
         print(verdict.ljust(9), mutant["name"].ljust(36), detail, str(seconds) + "s")
         sys.stdout.flush()
     build(args.jobs)
-    killed = len([r for r in results if r["verdict"] == "killed"])
-    survived = len([r for r in results if r["verdict"] == "survived"])
-    bad = len([r for r in results if r["verdict"] == "bad"])
+    killed = count_verdict(results, "killed")
+    survived = count_verdict(results, "survived")
+    bad = count_verdict(results, "bad")
     print("killed", killed, "survived", survived, "bad", bad)
     if args.json:
         json.dump(results, open(args.json, "w"), indent=2)
