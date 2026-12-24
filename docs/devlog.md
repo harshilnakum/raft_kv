@@ -68,3 +68,13 @@
 - 257 tests pass. Breaking the vote rule or the quorum count fails campaign tests. Breaking the current-term commit rule is still missed by the random campaigns and caught by a core unit test.
 - Next: bug triage and seeded campaigns on Day 8.
 
+
+## Day 8, Dec 24 (raft_kv)
+
+- Added a mutation runner (`tools/mutants.py`) with 31 seeded bugs in the core and state machine. The whole suite kills 31. The Day 6 and 7 campaigns alone killed 22.
+- Found a gap: a crash copied the whole in-memory state, so a core that forgot to save something looked correct. The simulator now has a disk that changes only through the core's save flags, entries and truncation point. Added two vote tests for the save flag in the current term, which the old tests missed.
+- Added node settings and a leader-crash fault to the simulator, and three hunt campaigns: tiny batches with leader crashes, a slow network, and stale retries. The leader-crash hunt now catches the Figure 8 commit rule bug, which no earlier campaign did. It does so at 2 seeds of 300.
+- Added two liveness campaigns: a healthy cluster keeps its leader for 1000 ticks, and three nodes with one down still commit.
+- Campaign seed counts scale with `RAFT_KV_SEED_SCALE`. At 20 times the seeds all campaigns pass on the real core. A long run showed a timing flaw in the end-of-run checks, which now wait for a leader and equal logs.
+- 265 tests pass. Campaigns alone kill 26 of 31 seeded bugs. The five that only unit tests catch are listed in decision 0009. The stale-reply bug is the one real gap.
+- Next: snapshots and log compaction on Day 9.
