@@ -18,6 +18,7 @@ struct NodeView
     std::uint64_t term = 0;
     std::uint64_t voted_for = 0;
     std::uint64_t commit_index = 0;
+    std::uint64_t log_offset = 0;
     const std::vector<LogEntry> *log = nullptr;
 };
 

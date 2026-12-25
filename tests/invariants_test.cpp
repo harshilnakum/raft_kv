@@ -20,6 +20,11 @@ Log make_log(const std::vector<std::uint64_t> &terms);
 NodeView view(std::uint64_t id, Role role, std::uint64_t term,
               std::uint64_t voted_for, std::uint64_t commit,
               const Log &log);
+NodeView compacted_view(std::uint64_t id, Role role,
+                        std::uint64_t term, std::uint64_t commit,
+                        std::uint64_t offset, const Log &log);
+Log make_tail(std::uint64_t offset, std::uint64_t count,
+              std::uint64_t term);
 
 } // namespace
 
@@ -233,6 +238,101 @@ TEST(Invariants, CommitTermUsesTheLowestTermThatSawTheEntry)
               "");
 }
 
+TEST(InvariantsSnapshot, CommitMayPointIntoTheSnapshot)
+{
+    InvariantTracker tracker;
+    Log tail = make_tail(5, 2, 1);
+    EXPECT_EQ(tracker.observe(
+                  compacted_view(1, Role::Follower, 1, 5, 5, tail)),
+              "");
+    EXPECT_EQ(tracker.observe(
+                  compacted_view(1, Role::Follower, 1, 7, 5, tail)),
+              "");
+}
+
+TEST(InvariantsSnapshot, CommitMustFitOffsetPlusTheLog)
+{
+    InvariantTracker tracker;
+    Log tail = make_tail(5, 2, 1);
+    std::string text = tracker.observe(
+        compacted_view(1, Role::Follower, 1, 8, 5, tail));
+    EXPECT_NE(
+        text.find("commit index 8 is past its last log index 7"),
+        std::string::npos);
+}
+
+TEST(InvariantsSnapshot, ASnapshotMayNotPassTheCommitIndex)
+{
+    InvariantTracker tracker;
+    Log tail = make_tail(5, 2, 1);
+    std::string text = tracker.observe(
+        compacted_view(1, Role::Follower, 1, 4, 5, tail));
+    EXPECT_NE(
+        text.find("snapshot index 5 is past its commit index 4"),
+        std::string::npos);
+}
+
+TEST(InvariantsSnapshot, CommittedEntriesAreReadAboveTheOffset)
+{
+    InvariantTracker tracker;
+    Log full = make_log({1, 1, 1, 1, 1, 1, 1});
+    EXPECT_EQ(tracker.observe(view(1, Role::Follower, 1, 0, 7, full)),
+              "");
+    Log tail = make_tail(5, 2, 1);
+    EXPECT_EQ(tracker.observe(
+                  compacted_view(2, Role::Follower, 1, 7, 5, tail)),
+              "");
+}
+
+TEST(InvariantsSnapshot, ADifferentEntryAboveTheOffsetIsCaught)
+{
+    InvariantTracker tracker;
+    Log full = make_log({1, 1, 1, 1, 1, 1, 1});
+    tracker.observe(view(1, Role::Follower, 1, 0, 7, full));
+    Log tail = make_tail(5, 2, 1);
+    tail[1].command = "other";
+    std::string text = tracker.observe(
+        compacted_view(2, Role::Follower, 1, 7, 5, tail));
+    EXPECT_NE(text.find("committed a different entry at index 7"),
+              std::string::npos);
+}
+
+TEST(InvariantsSnapshot, ALeaderWithoutTheCompactedPartIsFine)
+{
+    InvariantTracker tracker;
+    Log full = make_log({1, 1, 1, 1, 1, 1, 1});
+    tracker.observe(view(1, Role::Follower, 1, 0, 7, full));
+    Log tail = make_tail(5, 2, 1);
+    EXPECT_EQ(tracker.observe(
+                  compacted_view(2, Role::Leader, 2, 7, 5, tail)),
+              "");
+}
+
+TEST(InvariantsSnapshot, ALeaderMissingAnEntryAboveTheOffsetIsCaught)
+{
+    InvariantTracker tracker;
+    Log full = make_log({1, 1, 1, 1, 1, 1, 1});
+    tracker.observe(view(1, Role::Follower, 1, 0, 7, full));
+    Log tail = make_tail(5, 1, 1);
+    std::string text = tracker.observe(
+        compacted_view(2, Role::Leader, 2, 6, 5, tail));
+    EXPECT_NE(text.find("lacks the entry at index 7"),
+              std::string::npos);
+}
+
+TEST(InvariantsSnapshot, ALeaderWithAWrongEntryAboveTheOffsetIsCaught)
+{
+    InvariantTracker tracker;
+    Log full = make_log({1, 1, 1, 1, 1, 1, 1});
+    tracker.observe(view(1, Role::Follower, 1, 0, 7, full));
+    Log tail = make_tail(5, 2, 1);
+    tail[0].command = "other";
+    std::string text = tracker.observe(
+        compacted_view(2, Role::Leader, 2, 5, 5, tail));
+    EXPECT_NE(text.find("lacks the entry at index 6"),
+              std::string::npos);
+}
+
 namespace
 {
 
@@ -262,6 +362,30 @@ NodeView view(std::uint64_t id, Role role, std::uint64_t term,
     v.commit_index = commit;
     v.log = &log;
     return v;
+}
+
+NodeView compacted_view(std::uint64_t id, Role role,
+                        std::uint64_t term, std::uint64_t commit,
+                        std::uint64_t offset, const Log &log)
+{
+    NodeView v = view(id, role, term, 0, commit, log);
+    v.log_offset = offset;
+    return v;
+}
+
+Log make_tail(std::uint64_t offset, std::uint64_t count,
+              std::uint64_t term)
+{
+    Log log;
+    for (std::uint64_t i = 1; i <= count; i++)
+    {
+        LogEntry entry;
+        entry.index = offset + i;
+        entry.term = term;
+        entry.command = "cmd" + std::to_string(entry.index);
+        log.push_back(entry);
+    }
+    return log;
 }
 
 } // namespace

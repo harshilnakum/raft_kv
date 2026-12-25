@@ -1,5 +1,7 @@
 #include "raft_kv/simulator.h"
 
+#include <algorithm>
+
 namespace raft_kv
 {
 
@@ -8,14 +10,16 @@ namespace
 
 Config make_config(int size, int id, std::uint64_t seed,
                    const NodeSettings &settings);
+const LogEntry *find_entry(const Core &core, std::uint64_t index);
 
 } // namespace
 
 Simulator::Simulator(int size, std::uint64_t seed,
                      const NetworkConfig &network,
                      const NodeSettings &settings)
-    : network_(network), network_random_(seed * 7 + 1),
-      fault_random_(seed * 13 + 2), now_(0), sequence_(0)
+    : network_(network), settings_(settings),
+      network_random_(seed * 7 + 1), fault_random_(seed * 13 + 2),
+      now_(0), sequence_(0)
 {
     for (int id = 1; id <= size; id++)
     {
@@ -26,6 +30,8 @@ Simulator::Simulator(int size, std::uint64_t seed,
         up_.push_back(true);
         restart_count_.push_back(0);
         applied_.push_back(std::vector<LogEntry>());
+        machines_.push_back(StateMachine());
+        applied_index_.push_back(0);
     }
 }
 
@@ -107,6 +113,16 @@ const std::vector<LogEntry> &
 Simulator::applied(std::uint64_t id) const
 {
     return applied_[id - 1];
+}
+
+std::uint64_t Simulator::applied_index(std::uint64_t id) const
+{
+    return applied_index_[id - 1];
+}
+
+const StateMachine &Simulator::machine(std::uint64_t id) const
+{
+    return machines_[id - 1];
 }
 
 const SimStats &Simulator::stats() const
@@ -212,12 +228,12 @@ bool Simulator::logs_match_by_index_and_term() const
         {
             for (const LogEntry &x : a.log())
             {
-                if (x.index > b.log().size())
+                const LogEntry *y = find_entry(b, x.index);
+                if (y == nullptr)
                 {
                     continue;
                 }
-                const LogEntry &y = b.log()[x.index - 1];
-                if (x.term == y.term && x.command != y.command)
+                if (x.term == y->term && x.command != y->command)
                 {
                     return false;
                 }
@@ -235,6 +251,8 @@ void Simulator::crash(std::uint64_t id)
     }
     up_[id - 1] = false;
     applied_[id - 1].clear();
+    machines_[id - 1] = StateMachine();
+    applied_index_[id - 1] = 0;
     stats_.crashes++;
 }
 
@@ -249,6 +267,14 @@ void Simulator::restart(std::uint64_t id)
     Config config = configs_[id - 1];
     config.seed += restart_count_[id - 1] * 1000003;
     nodes_[id - 1] = Core(config, saved_[id - 1]);
+    const Snapshot &disk = saved_[id - 1].snapshot;
+    if (disk.index > 0 &&
+        machines_[id - 1].restore(disk.data) == false)
+    {
+        fail("node " + std::to_string(id) +
+             " could not restore its saved snapshot");
+    }
+    applied_index_[id - 1] = disk.index;
     up_[id - 1] = true;
     stats_.restarts++;
 }
@@ -299,28 +325,62 @@ int Simulator::down_count() const
 
 bool Simulator::logs_are_equal() const
 {
-    const std::vector<LogEntry> *first = nullptr;
+    const Core *first = nullptr;
     for (std::uint64_t id = 1; id <= nodes_.size(); id++)
     {
         if (up_[id - 1] == false)
         {
             continue;
         }
-        const std::vector<LogEntry> &other = nodes_[id - 1].log();
+        const Core &other = nodes_[id - 1];
         if (first == nullptr)
         {
             first = &other;
             continue;
         }
-        if (first->size() != other.size())
+        if (first->last_log_index() != other.last_log_index())
         {
             return false;
         }
-        for (size_t i = 0; i < other.size(); i++)
+        std::uint64_t start =
+            std::max(first->snapshot_index(), other.snapshot_index());
+        for (std::uint64_t i = start + 1; i <= other.last_log_index();
+             i++)
         {
-            bool same = (*first)[i].term == other[i].term &&
-                        (*first)[i].command == other[i].command;
+            const LogEntry *x = find_entry(*first, i);
+            const LogEntry *y = find_entry(other, i);
+            bool same =
+                x->term == y->term && x->command == y->command;
             if (same == false)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool Simulator::state_machines_agree() const
+{
+    for (std::uint64_t a = 1; a <= nodes_.size(); a++)
+    {
+        if (up_[a - 1] == false)
+        {
+            continue;
+        }
+        if (applied_index_[a - 1] == reference_applied_ &&
+            (machines_[a - 1] == reference_) == false)
+        {
+            return false;
+        }
+        for (std::uint64_t b = a + 1; b <= nodes_.size(); b++)
+        {
+            if (up_[b - 1] == false ||
+                applied_index_[a - 1] != applied_index_[b - 1])
+            {
+                continue;
+            }
+            if ((machines_[a - 1] == machines_[b - 1]) == false)
             {
                 return false;
             }
@@ -352,10 +412,24 @@ void Simulator::save_to_disk(std::uint64_t id, const Output &out)
         disk.term = nodes_[id - 1].term();
         disk.voted_for = nodes_[id - 1].voted_for();
     }
-    if (out.truncate_from != 0 &&
-        disk.log.size() >= out.truncate_from)
+    if (out.truncate_from > disk.snapshot.index)
     {
-        disk.log.resize(out.truncate_from - 1);
+        std::uint64_t keep =
+            out.truncate_from - disk.snapshot.index - 1;
+        if (disk.log.size() > keep)
+        {
+            disk.log.resize(keep);
+        }
+    }
+    if (out.save_snapshot)
+    {
+        std::uint64_t drop = out.snapshot.index - disk.snapshot.index;
+        if (drop > disk.log.size())
+        {
+            drop = disk.log.size();
+        }
+        disk.log.erase(disk.log.begin(), disk.log.begin() + drop);
+        disk.snapshot = out.snapshot;
     }
     for (const LogEntry &entry : out.append_entries)
     {
@@ -366,6 +440,10 @@ void Simulator::save_to_disk(std::uint64_t id, const Output &out)
 void Simulator::handle(std::uint64_t id, const Output &out)
 {
     save_to_disk(id, out);
+    if (out.install_snapshot)
+    {
+        install_snapshot(id, out.snapshot);
+    }
     for (const Message &m : out.messages)
     {
         send(m);
@@ -373,6 +451,60 @@ void Simulator::handle(std::uint64_t id, const Output &out)
     for (const LogEntry &entry : out.committed)
     {
         record_applied(id, entry);
+    }
+    maybe_compact(id);
+}
+
+void Simulator::install_snapshot(std::uint64_t id,
+                                 const Snapshot &snapshot)
+{
+    check_snapshot(snapshot);
+    if (machines_[id - 1].restore(snapshot.data) == false)
+    {
+        fail("node " + std::to_string(id) +
+             " could not restore a snapshot it was sent");
+        return;
+    }
+    applied_index_[id - 1] = snapshot.index;
+    stats_.snapshots_installed++;
+}
+
+void Simulator::maybe_compact(std::uint64_t id)
+{
+    if (settings_.snapshot_every == 0)
+    {
+        return;
+    }
+    Core &core = nodes_[id - 1];
+    std::uint64_t applied = applied_index_[id - 1];
+    if (applied < core.snapshot_index() + settings_.snapshot_every)
+    {
+        return;
+    }
+    Output out = core.compact(applied, machines_[id - 1].snapshot());
+    if (out.save_snapshot == false)
+    {
+        return;
+    }
+    save_to_disk(id, out);
+    check_snapshot(out.snapshot);
+    stats_.snapshots_taken++;
+}
+
+void Simulator::check_snapshot(const Snapshot &snapshot)
+{
+    auto found = snapshot_of_.find(snapshot.index);
+    if (found == snapshot_of_.end())
+    {
+        snapshot_of_[snapshot.index] = snapshot;
+        return;
+    }
+    bool same = found->second.term == snapshot.term &&
+                found->second.data == snapshot.data;
+    if (same == false)
+    {
+        fail("index " + std::to_string(snapshot.index) +
+             " has two different snapshots");
     }
 }
 
@@ -426,6 +558,14 @@ void Simulator::deliver_due()
 void Simulator::record_applied(std::uint64_t id,
                                const LogEntry &entry)
 {
+    if (entry.index != applied_index_[id - 1] + 1)
+    {
+        fail("node " + std::to_string(id) + " applied index " +
+             std::to_string(entry.index) + " after " +
+             std::to_string(applied_index_[id - 1]));
+    }
+    applied_index_[id - 1] = entry.index;
+    machines_[id - 1].apply(entry.command);
     applied_[id - 1].push_back(entry);
     complete_operations(entry);
     auto found = committed_.find(entry.index);
@@ -480,6 +620,7 @@ void Simulator::check_invariants()
         view.term = node.term();
         view.voted_for = node.voted_for();
         view.commit_index = node.commit_index();
+        view.log_offset = node.snapshot_index();
         view.log = &node.log();
         std::string text = tracker_.observe(view);
         if (text.empty() == false)
@@ -588,6 +729,16 @@ bool Simulator::roll(Random &random, std::uint64_t per_mille)
 
 namespace
 {
+
+const LogEntry *find_entry(const Core &core, std::uint64_t index)
+{
+    if (index <= core.snapshot_index() ||
+        index > core.last_log_index())
+    {
+        return nullptr;
+    }
+    return &core.log()[index - core.snapshot_index() - 1];
+}
 
 Config make_config(int size, int id, std::uint64_t seed,
                    const NodeSettings &settings)

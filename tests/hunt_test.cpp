@@ -39,6 +39,8 @@ struct Hunt
 Hunt leader_crash_hunt();
 Hunt slow_network_hunt();
 Hunt stale_retry_hunt();
+Hunt snapshot_hunt();
+Hunt snapshot_crash_hunt();
 std::string run_hunt(const Hunt &hunt, std::uint64_t seed,
                      Simulator &sim);
 
@@ -75,6 +77,53 @@ TEST(Hunt, StaleRetriesNeverRunTwice)
         Simulator sim(hunt.size, seed, hunt.network, hunt.settings);
         EXPECT_EQ(run_hunt(hunt, seed, sim), "") << "seed " << seed;
     }
+}
+
+TEST(Hunt, SnapshotsKeepEveryNodeInStep)
+{
+    Hunt hunt = snapshot_hunt();
+    for (std::uint64_t seed = 1;
+         seed <= (std::uint64_t)seed_count(200); seed++)
+    {
+        Simulator sim(hunt.size, seed, hunt.network, hunt.settings);
+        EXPECT_EQ(run_hunt(hunt, seed, sim), "") << "seed " << seed;
+    }
+}
+
+TEST(Hunt, SnapshotsSurviveCrashesOfEveryKind)
+{
+    Hunt hunt = snapshot_crash_hunt();
+    for (std::uint64_t seed = 1;
+         seed <= (std::uint64_t)seed_count(200); seed++)
+    {
+        Simulator sim(hunt.size, seed, hunt.network, hunt.settings);
+        EXPECT_EQ(run_hunt(hunt, seed, sim), "") << "seed " << seed;
+    }
+}
+
+TEST(Hunt, TheSnapshotHuntsReallyTakeAndInstallSnapshots)
+{
+    std::uint64_t taken = 0;
+    std::uint64_t installed = 0;
+    std::uint64_t restarts = 0;
+    for (std::uint64_t seed = 1; seed <= 20; seed++)
+    {
+        Hunt hunt = snapshot_hunt();
+        Simulator sim(hunt.size, seed, hunt.network, hunt.settings);
+        run_hunt(hunt, seed, sim);
+        taken += sim.stats().snapshots_taken;
+        installed += sim.stats().snapshots_installed;
+        Hunt crashy = snapshot_crash_hunt();
+        Simulator other(crashy.size, seed, crashy.network,
+                        crashy.settings);
+        run_hunt(crashy, seed, other);
+        taken += other.stats().snapshots_taken;
+        installed += other.stats().snapshots_installed;
+        restarts += other.stats().restarts;
+    }
+    EXPECT_GT(taken, 200u);
+    EXPECT_GT(installed, 20u);
+    EXPECT_GT(restarts, 50u);
 }
 
 TEST(Liveness, AHealthyClusterKeepsItsLeader)
@@ -195,6 +244,46 @@ Hunt stale_retry_hunt()
     return hunt;
 }
 
+Hunt snapshot_hunt()
+{
+    Hunt hunt;
+    hunt.size = 5;
+    hunt.network.max_delay = 3;
+    hunt.network.drop_per_mille = 100;
+    hunt.network.duplicate_per_mille = 40;
+    hunt.settings.max_entries_per_message = 2;
+    hunt.settings.snapshot_every = 6;
+    hunt.plan.partition_per_mille = 20;
+    hunt.plan.heal_per_mille = 30;
+    hunt.plan.crash_per_mille = 10;
+    hunt.plan.crash_leader_per_mille = 40;
+    hunt.plan.restart_per_mille = 25;
+    hunt.plan.max_down = 2;
+    hunt.clients = 3;
+    hunt.rounds = 80;
+    return hunt;
+}
+
+Hunt snapshot_crash_hunt()
+{
+    Hunt hunt;
+    hunt.size = 3;
+    hunt.network.max_delay = 6;
+    hunt.network.drop_per_mille = 60;
+    hunt.network.duplicate_per_mille = 60;
+    hunt.settings.snapshot_every = 3;
+    hunt.plan.partition_per_mille = 10;
+    hunt.plan.heal_per_mille = 40;
+    hunt.plan.crash_per_mille = 40;
+    hunt.plan.crash_leader_per_mille = 40;
+    hunt.plan.restart_per_mille = 40;
+    hunt.plan.max_down = 1;
+    hunt.clients = 3;
+    hunt.rounds = 80;
+    hunt.stale_retry_per_mille = 200;
+    return hunt;
+}
+
 std::string run_hunt(const Hunt &hunt, std::uint64_t seed,
                      Simulator &sim)
 {
@@ -208,6 +297,10 @@ std::string run_hunt(const Hunt &hunt, std::uint64_t seed,
     if (sim.violation() != "")
     {
         return sim.violation();
+    }
+    if (sim.state_machines_agree() == false)
+    {
+        return "state machines disagree";
     }
     raft_kv::CheckResult result = check_linearizable(sim.history());
     if (result.verdict != Verdict::Linearizable)

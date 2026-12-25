@@ -62,7 +62,7 @@
   {
     "name": "no-truncate-on-conflict",
     "file": "src/core.cpp",
-    "old": "state_.log.resize(entry.index - 1);",
+    "old": "state_.log.resize(entry.index - 1 -\n                              state_.snapshot.index);",
     "new": "continue;"
   },
   {
@@ -74,8 +74,8 @@
   {
     "name": "accept-stale-append",
     "file": "src/core.cpp",
-    "old": "if (m.term < state_.term)\n    {\n        out.messages.push_back(reply);",
-    "new": "if (false)\n    {\n        out.messages.push_back(reply);"
+    "old": "    if (m.term < state_.term)\n    {\n        out.messages.push_back(reply);\n        return;\n    }\n\n    become_follower(m.term, out);\n    leader_id_ = m.from;\n\n    if (log_matches",
+    "new": "    if (false)\n    {\n        out.messages.push_back(reply);\n        return;\n    }\n\n    become_follower(m.term, out);\n    leader_id_ = m.from;\n\n    if (log_matches"
   },
   {
     "name": "skip-prev-log-check",
@@ -128,8 +128,8 @@
   {
     "name": "heartbeat-does-not-reset-timer",
     "file": "src/core.cpp",
-    "old": "become_follower(m.term, out);\n    leader_id_ = m.from;",
-    "new": "leader_id_ = m.from;"
+    "old": "become_follower(m.term, out);\n    leader_id_ = m.from;\n\n    if (log_matches",
+    "new": "leader_id_ = m.from;\n\n    if (log_matches"
   },
   {
     "name": "wrong-backoff-hint",
@@ -184,5 +184,95 @@
     "file": "src/core.cpp",
     "old": "state_.voted_for = 0;\n        out.persist_term_vote = true;\n    }\n    role_ = Role::Follower;",
     "new": "state_.voted_for = 0;\n    }\n    role_ = Role::Follower;"
+  },
+  {
+    "name": "snapshot-term-is-current-term",
+    "file": "src/core.cpp",
+    "old": "snapshot.term = term_at(index);",
+    "new": "snapshot.term = state_.term;"
+  },
+  {
+    "name": "compact-past-the-commit-index",
+    "file": "src/core.cpp",
+    "old": "if (index <= state_.snapshot.index || index > commit_index_)",
+    "new": "if (index <= state_.snapshot.index || index > last_index(state_))"
+  },
+  {
+    "name": "compact-same-index-again",
+    "file": "src/core.cpp",
+    "old": "if (index <= state_.snapshot.index || index > commit_index_)",
+    "new": "if (index < state_.snapshot.index || index > commit_index_)"
+  },
+  {
+    "name": "install-keeps-a-tail-that-does-not-match",
+    "file": "src/core.cpp",
+    "old": "term_at(m.snapshot.index) == m.snapshot.term;",
+    "new": "true;"
+  },
+  {
+    "name": "install-old-snapshot",
+    "file": "src/core.cpp",
+    "old": "    if (m.snapshot.index <= commit_index_)\n    {\n        out.messages.push_back(reply);",
+    "new": "    if (false)\n    {\n        out.messages.push_back(reply);"
+  },
+  {
+    "name": "install-keeps-the-old-commit-index",
+    "file": "src/core.cpp",
+    "old": "    state_.snapshot = m.snapshot;\n    commit_index_ = m.snapshot.index;\n",
+    "new": "    state_.snapshot = m.snapshot;\n"
+  },
+  {
+    "name": "install-drop-not-saved",
+    "file": "src/core.cpp",
+    "old": "out.truncate_from = state_.snapshot.index + 1;",
+    "new": ";"
+  },
+  {
+    "name": "install-ignores-the-term",
+    "file": "src/core.cpp",
+    "old": "    if (m.term < state_.term)\n    {\n        out.messages.push_back(reply);\n        return;\n    }\n\n    become_follower(m.term, out);\n    leader_id_ = m.from;\n    reply.term",
+    "new": "    become_follower(m.term, out);\n    leader_id_ = m.from;\n    reply.term"
+  },
+  {
+    "name": "leader-never-sends-a-snapshot",
+    "file": "src/core.cpp",
+    "old": "    if (next <= state_.snapshot.index)\n    {\n        send_snapshot(peer, out);",
+    "new": "    if (false)\n    {\n        send_snapshot(peer, out);"
+  },
+  {
+    "name": "snapshot-reply-matches-nothing",
+    "file": "src/core.cpp",
+    "old": "    reply.match_index = m.snapshot.index;\n    if (m.snapshot.index <= commit_index_)",
+    "new": "    reply.match_index = 0;\n    if (m.snapshot.index <= commit_index_)"
+  },
+  {
+    "name": "append-rewrites-compacted-entries",
+    "file": "src/core.cpp",
+    "old": "        if (entry.index <= state_.snapshot.index)\n        {\n            continue;\n        }\n",
+    "new": ""
+  },
+  {
+    "name": "vote-ignores-the-snapshot-term",
+    "file": "src/core.cpp",
+    "old": "    if (state.log.empty())\n    {\n        return state.snapshot.term;\n    }",
+    "new": "    if (state.log.empty())\n    {\n        return 0;\n    }"
+  },
+  {
+    "name": "log-match-ignores-the-snapshot-term",
+    "file": "src/core.cpp",
+    "old": "return state.snapshot.term == term;",
+    "new": "return true;"
+  },
+  {
+    "name": "snapshot-forgets-sessions",
+    "file": "src/state_machine.cpp",
+    "old": "    write_u32(out, sessions_.size());\n    for (const auto &item : sessions_)\n    {\n        write_u64(out, item.first);\n        write_u64(out, item.second.sequence);\n        write_reply(out, item.second.reply);\n    }",
+    "new": "    write_u32(out, 0);"
+  },
+  {
+    "name": "restart-starts-before-the-snapshot",
+    "file": "src/core.cpp",
+    "old": "commit_index_(state.snapshot.index),",
+    "new": "commit_index_(0),"
   }
 ]
