@@ -78,3 +78,15 @@
 - Campaign seed counts scale with `RAFT_KV_SEED_SCALE`. At 20 times the seeds all campaigns pass on the real core. A long run showed a timing flaw in the end-of-run checks, which now wait for a leader and equal logs.
 - 265 tests pass. Campaigns alone kill 26 of 31 seeded bugs. The five that only unit tests catch are listed in decision 0009. The stale-reply bug is the one real gap.
 - Next: snapshots and log compaction on Day 9.
+
+## Day 9, Dec 25 (raft_kv)
+
+- Added snapshot and restore to the state machine. The bytes are deterministic and restore rejects every malformed input without changing the machine.
+- Changed the core to hold only the log after a snapshot, added `compact`, `InstallSnapshot` and the follower side (keep the tail when the term matches, drop the log otherwise).
+- Gave every simulated node a state machine, a disk snapshot and a restore on restart. The simulator now checks that two nodes never hold different snapshots at one index, that entries are applied in order, and that machines at the same index are equal.
+- Made the invariant tracker read compacted logs through the offset.
+- Added two snapshot campaigns. Over 20 seeds of each: 2235 snapshots taken, 580 installed, 190 restarts. Both pass at 20 times the seeds. A first scaled run failed only because the linearizability checker refuses a key with more than 60 operations, so the campaigns were shortened.
+- 340 tests pass. The mutation list has 46 bugs. The whole suite kills 46. The simulator and campaigns alone kill 36. The ten survivors are listed in decision 0010.
+- The real WAL has no snapshot record yet. That starts the next step.
+- Next: WAL snapshot record, ReadIndex reads and the gRPC transport on Day 10.
+
