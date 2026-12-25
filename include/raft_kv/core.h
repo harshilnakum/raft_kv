@@ -40,6 +40,7 @@ struct Output
     std::vector<LogEntry> committed;
     std::uint64_t proposed_index = 0;
     bool save_snapshot = false;
+    bool install_snapshot = false;
     Snapshot snapshot;
 };
 
@@ -76,6 +77,8 @@ class Core
     void handle_vote_reply(const Message &m, Output &out);
     void handle_append_entries(const Message &m, Output &out);
     void handle_append_reply(const Message &m, Output &out);
+    void handle_install_snapshot(const Message &m, Output &out);
+    void send_snapshot(std::uint64_t peer, Output &out);
     void send_append(std::uint64_t peer, Output &out);
     void send_heartbeats(Output &out);
     void advance_commit(Output &out);

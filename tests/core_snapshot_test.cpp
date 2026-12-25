@@ -32,6 +32,8 @@ Message append_reply(std::uint64_t from, std::uint64_t term,
                      bool success, std::uint64_t match);
 Message vote_reply(std::uint64_t from, std::uint64_t term);
 Core make_leader(const Config &config, const DurableState &state);
+Message snapshot_request(std::uint64_t term, std::uint64_t index,
+                         std::uint64_t snapshot_term);
 
 } // namespace
 
@@ -229,6 +231,239 @@ TEST(SnapshotOffset, ALeaderCommitsEntriesAboveTheSnapshot)
     EXPECT_EQ(core.commit_index(), 8u);
 }
 
+TEST(SendSnapshot, ALeaderSendsTheSnapshotToAPeerBehindIt)
+{
+    Config config = make_config(30);
+    Core core = make_leader(config, snapshot_state(3, 0, 0, 3, 3));
+    core.step(append_reply(2, core.term(), true, 4));
+    core.step(append_reply(3, core.term(), true, 4));
+    core.compact(4, "state at 4");
+    core.step(append_reply(2, core.term(), false, 0));
+    Output out = core.step(append_reply(2, core.term(), false, 0));
+    ASSERT_EQ(out.messages.size(), 1u);
+    const Message &sent = out.messages[0];
+    EXPECT_EQ(sent.type, MessageType::InstallSnapshot);
+    EXPECT_EQ(sent.to, 2u);
+    EXPECT_EQ(sent.term, core.term());
+    EXPECT_EQ(sent.snapshot.index, 4u);
+    EXPECT_EQ(sent.snapshot.term, 4u);
+    EXPECT_EQ(sent.snapshot.data, "state at 4");
+    EXPECT_TRUE(sent.entries.empty());
+}
+
+TEST(SendSnapshot, APeerAtTheSnapshotGetsNormalEntries)
+{
+    Config config = make_config(31);
+    Core core = make_leader(config, snapshot_state(3, 0, 0, 3, 3));
+    core.step(append_reply(2, core.term(), true, 4));
+    core.step(append_reply(3, core.term(), true, 4));
+    core.compact(4, "s");
+    Output out = core.propose("x");
+    ASSERT_EQ(out.messages.size(), 2u);
+    EXPECT_EQ(out.messages[0].type, MessageType::AppendEntries);
+    EXPECT_EQ(out.messages[0].prev_log_index, 4u);
+    EXPECT_EQ(out.messages[0].prev_log_term, 4u);
+    ASSERT_EQ(out.messages[0].entries.size(), 1u);
+    EXPECT_EQ(out.messages[0].entries[0].index, 5u);
+}
+
+TEST(SendSnapshot, AHeartbeatSendsTheSnapshotToALaggingPeer)
+{
+    Config config = make_config(32);
+    Core core = make_leader(config, snapshot_state(3, 0, 0, 3, 3));
+    core.step(append_reply(2, core.term(), true, 4));
+    core.compact(4, "s");
+    Output out;
+    for (int i = 0; i < 10 && out.messages.empty(); i++)
+    {
+        out = core.tick();
+    }
+    ASSERT_EQ(out.messages.size(), 2u);
+    EXPECT_EQ(out.messages[0].type, MessageType::AppendEntries);
+    EXPECT_EQ(out.messages[1].type, MessageType::InstallSnapshot);
+    EXPECT_EQ(out.messages[1].to, 3u);
+}
+
+TEST(SendSnapshot, TheReplyMovesThePeerPastTheSnapshot)
+{
+    Config config = make_config(33);
+    Core core = make_leader(config, snapshot_state(3, 0, 0, 3, 3));
+    core.step(append_reply(2, core.term(), true, 4));
+    core.compact(4, "s");
+    core.propose("x");
+    Output out = core.step(append_reply(3, core.term(), true, 4));
+    EXPECT_EQ(core.match_index(3), 4u);
+    EXPECT_EQ(core.next_index(3), 5u);
+    ASSERT_EQ(out.messages.size(), 1u);
+    EXPECT_EQ(out.messages[0].type, MessageType::AppendEntries);
+    ASSERT_EQ(out.messages[0].entries.size(), 1u);
+    EXPECT_EQ(out.messages[0].entries[0].index, 5u);
+}
+
+TEST(InstallSnapshot, AFollowerWithNothingTakesTheSnapshot)
+{
+    Core core(make_config(40), DurableState());
+    core.tick();
+    Output out = core.step(snapshot_request(2, 10, 2));
+    EXPECT_TRUE(out.save_snapshot);
+    EXPECT_TRUE(out.install_snapshot);
+    EXPECT_EQ(out.snapshot.index, 10u);
+    EXPECT_EQ(out.snapshot.term, 2u);
+    EXPECT_EQ(out.snapshot.data, "leader state");
+    EXPECT_EQ(out.truncate_from, 0u);
+    EXPECT_TRUE(out.committed.empty());
+    EXPECT_EQ(core.snapshot_index(), 10u);
+    EXPECT_EQ(core.snapshot_term(), 2u);
+    EXPECT_EQ(core.commit_index(), 10u);
+    EXPECT_EQ(core.last_log_index(), 10u);
+    EXPECT_EQ(core.term(), 2u);
+    EXPECT_EQ(core.leader_id(), 2u);
+    EXPECT_EQ(core.quiet_ticks(), 0u);
+    ASSERT_EQ(out.messages.size(), 1u);
+    EXPECT_EQ(out.messages[0].type, MessageType::AppendEntriesReply);
+    EXPECT_TRUE(out.messages[0].success);
+    EXPECT_EQ(out.messages[0].match_index, 10u);
+    EXPECT_EQ(out.messages[0].to, 2u);
+    EXPECT_EQ(out.messages[0].term, 2u);
+}
+
+TEST(InstallSnapshot, AMatchingEntryKeepsTheTailAfterIt)
+{
+    DurableState state = snapshot_state(3, 0, 0, 8, 3);
+    Core core(make_config(41), state);
+    Output out = core.step(snapshot_request(3, 5, 3));
+    EXPECT_TRUE(out.install_snapshot);
+    EXPECT_EQ(out.truncate_from, 0u);
+    EXPECT_EQ(core.snapshot_index(), 5u);
+    ASSERT_EQ(core.log().size(), 3u);
+    EXPECT_EQ(core.log()[0].index, 6u);
+    EXPECT_EQ(core.last_log_index(), 8u);
+    EXPECT_EQ(core.commit_index(), 5u);
+}
+
+TEST(InstallSnapshot, AMatchingEntryAboveAnOlderSnapshotKeepsTheTail)
+{
+    DurableState state = snapshot_state(3, 4, 3, 6, 3);
+    Core core(make_config(42), state);
+    Output out = core.step(snapshot_request(3, 7, 3));
+    EXPECT_TRUE(out.install_snapshot);
+    ASSERT_EQ(core.log().size(), 3u);
+    EXPECT_EQ(core.log()[0].index, 8u);
+    EXPECT_EQ(core.snapshot_index(), 7u);
+}
+
+TEST(InstallSnapshot, ADifferentTermAtTheIndexDropsTheWholeLog)
+{
+    DurableState state = snapshot_state(3, 0, 0, 8, 2);
+    Core core(make_config(43), state);
+    Output out = core.step(snapshot_request(3, 5, 3));
+    EXPECT_TRUE(out.install_snapshot);
+    EXPECT_EQ(out.truncate_from, 1u);
+    EXPECT_TRUE(core.log().empty());
+    EXPECT_EQ(core.last_log_index(), 5u);
+    EXPECT_EQ(core.snapshot_term(), 3u);
+}
+
+TEST(InstallSnapshot, ALogShorterThanTheSnapshotIsDropped)
+{
+    DurableState state = snapshot_state(3, 4, 3, 2, 3);
+    Core core(make_config(44), state);
+    Output out = core.step(snapshot_request(3, 20, 3));
+    EXPECT_EQ(out.truncate_from, 5u);
+    EXPECT_TRUE(core.log().empty());
+    EXPECT_EQ(core.last_log_index(), 20u);
+    EXPECT_EQ(core.commit_index(), 20u);
+}
+
+TEST(InstallSnapshot,
+     ASnapshotAlreadyCoveredIsAnsweredButNotInstalled)
+{
+    DurableState state = snapshot_state(3, 0, 0, 6, 3);
+    Core core(make_config(45), state);
+    core.step(append_request(3, 6, 3, 0, 3, 6));
+    Output out = core.step(snapshot_request(3, 4, 3));
+    EXPECT_FALSE(out.save_snapshot);
+    EXPECT_FALSE(out.install_snapshot);
+    EXPECT_EQ(core.snapshot_index(), 0u);
+    EXPECT_EQ(core.log().size(), 6u);
+    ASSERT_EQ(out.messages.size(), 1u);
+    EXPECT_TRUE(out.messages[0].success);
+    EXPECT_EQ(out.messages[0].match_index, 4u);
+    EXPECT_EQ(core.quiet_ticks(), 0u);
+}
+
+TEST(InstallSnapshot, ASnapshotAtTheCommitIndexIsNotInstalled)
+{
+    DurableState state = snapshot_state(3, 0, 0, 6, 3);
+    Core core(make_config(51), state);
+    core.step(append_request(3, 6, 3, 0, 3, 4));
+    ASSERT_EQ(core.commit_index(), 4u);
+    Output out = core.step(snapshot_request(3, 4, 3));
+    EXPECT_FALSE(out.save_snapshot);
+    EXPECT_FALSE(out.install_snapshot);
+    EXPECT_EQ(core.log().size(), 6u);
+}
+
+TEST(InstallSnapshot, AStaleTermIsRefused)
+{
+    DurableState state;
+    state.term = 5;
+    Core core(make_config(46), state);
+    core.tick();
+    Output out = core.step(snapshot_request(3, 10, 3));
+    EXPECT_FALSE(out.save_snapshot);
+    EXPECT_FALSE(out.install_snapshot);
+    EXPECT_EQ(core.snapshot_index(), 0u);
+    EXPECT_EQ(core.quiet_ticks(), 1u);
+    ASSERT_EQ(out.messages.size(), 1u);
+    EXPECT_FALSE(out.messages[0].success);
+    EXPECT_EQ(out.messages[0].term, 5u);
+}
+
+TEST(InstallSnapshot, AHigherTermIsAdoptedAndSaved)
+{
+    Core core(make_config(47), DurableState());
+    Output out = core.step(snapshot_request(7, 3, 6));
+    EXPECT_TRUE(out.persist_term_vote);
+    EXPECT_EQ(core.term(), 7u);
+    ASSERT_EQ(out.messages.size(), 1u);
+    EXPECT_EQ(out.messages[0].term, 7u);
+}
+
+TEST(InstallSnapshot, ACandidateStepsDown)
+{
+    Core core(make_config(48), DurableState());
+    for (int i = 0; i < 100 && core.role() != Role::Candidate; i++)
+    {
+        core.tick();
+    }
+    ASSERT_EQ(core.role(), Role::Candidate);
+    core.step(snapshot_request(core.term(), 3, 1));
+    EXPECT_EQ(core.role(), Role::Follower);
+    EXPECT_EQ(core.leader_id(), 2u);
+}
+
+TEST(InstallSnapshot, EntriesAfterTheSnapshotCommitNormally)
+{
+    Core core(make_config(49), DurableState());
+    core.step(snapshot_request(2, 10, 2));
+    Output out = core.step(append_request(2, 10, 2, 2, 2, 12));
+    ASSERT_EQ(out.committed.size(), 2u);
+    EXPECT_EQ(out.committed[0].index, 11u);
+    EXPECT_EQ(out.committed[1].index, 12u);
+    EXPECT_EQ(core.commit_index(), 12u);
+}
+
+TEST(InstallSnapshot, AMessageForAnotherNodeIsIgnored)
+{
+    Core core(make_config(50), DurableState());
+    Message m = snapshot_request(2, 10, 2);
+    m.to = 3;
+    Output out = core.step(m);
+    EXPECT_TRUE(out.messages.empty());
+    EXPECT_EQ(core.snapshot_index(), 0u);
+}
+
 namespace
 {
 
@@ -322,6 +557,20 @@ Message vote_reply(std::uint64_t from, std::uint64_t term)
     m.to = 1;
     m.term = term;
     m.success = true;
+    return m;
+}
+
+Message snapshot_request(std::uint64_t term, std::uint64_t index,
+                         std::uint64_t snapshot_term)
+{
+    Message m;
+    m.type = MessageType::InstallSnapshot;
+    m.from = 2;
+    m.to = 1;
+    m.term = term;
+    m.snapshot.index = index;
+    m.snapshot.term = snapshot_term;
+    m.snapshot.data = "leader state";
     return m;
 }
 

@@ -73,6 +73,10 @@ Output Core::step(const Message &m)
     {
         handle_append_entries(m, out);
     }
+    else if (m.type == MessageType::InstallSnapshot)
+    {
+        handle_install_snapshot(m, out);
+    }
     else
     {
         handle_append_reply(m, out);
@@ -379,9 +383,71 @@ void Core::handle_append_reply(const Message &m, Output &out)
     send_append(m.from, out);
 }
 
+void Core::handle_install_snapshot(const Message &m, Output &out)
+{
+    Message reply = make_reply(MessageType::AppendEntriesReply,
+                               config_.id, m, state_.term);
+    if (m.term < state_.term)
+    {
+        out.messages.push_back(reply);
+        return;
+    }
+
+    become_follower(m.term, out);
+    leader_id_ = m.from;
+    reply.term = state_.term;
+    reply.success = true;
+    reply.match_index = m.snapshot.index;
+    if (m.snapshot.index <= commit_index_)
+    {
+        out.messages.push_back(reply);
+        return;
+    }
+
+    bool keeps_tail = m.snapshot.index <= last_index(state_) &&
+                      term_at(m.snapshot.index) == m.snapshot.term;
+    if (keeps_tail)
+    {
+        std::uint64_t drop = m.snapshot.index - state_.snapshot.index;
+        state_.log.erase(state_.log.begin(),
+                         state_.log.begin() + drop);
+    }
+    else
+    {
+        if (state_.log.empty() == false)
+        {
+            out.truncate_from = state_.snapshot.index + 1;
+        }
+        state_.log.clear();
+    }
+    state_.snapshot = m.snapshot;
+    commit_index_ = m.snapshot.index;
+
+    out.save_snapshot = true;
+    out.install_snapshot = true;
+    out.snapshot = m.snapshot;
+    out.messages.push_back(reply);
+}
+
+void Core::send_snapshot(std::uint64_t peer, Output &out)
+{
+    Message m;
+    m.type = MessageType::InstallSnapshot;
+    m.from = config_.id;
+    m.to = peer;
+    m.term = state_.term;
+    m.snapshot = state_.snapshot;
+    out.messages.push_back(m);
+}
+
 void Core::send_append(std::uint64_t peer, Output &out)
 {
     std::uint64_t next = next_index_[peer];
+    if (next <= state_.snapshot.index)
+    {
+        send_snapshot(peer, out);
+        return;
+    }
     Message m;
     m.type = MessageType::AppendEntries;
     m.from = config_.id;
