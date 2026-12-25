@@ -39,6 +39,8 @@ struct Output
     std::vector<LogEntry> append_entries;
     std::vector<LogEntry> committed;
     std::uint64_t proposed_index = 0;
+    bool save_snapshot = false;
+    Snapshot snapshot;
 };
 
 class Core
@@ -49,6 +51,7 @@ class Core
     Output tick();
     Output step(const Message &m);
     Output propose(const std::string &command);
+    Output compact(std::uint64_t index, const std::string &data);
 
     Role role() const;
     std::uint64_t term() const;

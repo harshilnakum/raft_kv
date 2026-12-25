@@ -105,6 +105,28 @@ Output Core::propose(const std::string &command)
     return out;
 }
 
+Output Core::compact(std::uint64_t index, const std::string &data)
+{
+    Output out;
+    if (index <= state_.snapshot.index || index > commit_index_)
+    {
+        return out;
+    }
+
+    Snapshot snapshot;
+    snapshot.index = index;
+    snapshot.term = term_at(index);
+    snapshot.data = data;
+
+    std::uint64_t drop = index - state_.snapshot.index;
+    state_.log.erase(state_.log.begin(), state_.log.begin() + drop);
+    state_.snapshot = snapshot;
+
+    out.save_snapshot = true;
+    out.snapshot = snapshot;
+    return out;
+}
+
 Role Core::role() const
 {
     return role_;
