@@ -344,3 +344,115 @@ Core make_leader(const Config &config, const DurableState &state)
 }
 
 } // namespace
+
+TEST(Compact, DropsTheEntriesUpToTheIndex)
+{
+    DurableState state = snapshot_state(3, 0, 0, 6, 3);
+    Core core(make_config(20), state);
+    core.step(append_request(3, 6, 3, 0, 3, 6));
+    ASSERT_EQ(core.commit_index(), 6u);
+
+    Output out = core.compact(4, "state at 4");
+    EXPECT_TRUE(out.save_snapshot);
+    EXPECT_EQ(out.snapshot.index, 4u);
+    EXPECT_EQ(out.snapshot.term, 3u);
+    EXPECT_EQ(out.snapshot.data, "state at 4");
+    EXPECT_EQ(core.snapshot_index(), 4u);
+    EXPECT_EQ(core.snapshot_term(), 3u);
+    ASSERT_EQ(core.log().size(), 2u);
+    EXPECT_EQ(core.log()[0].index, 5u);
+    EXPECT_EQ(core.last_log_index(), 6u);
+    EXPECT_EQ(core.commit_index(), 6u);
+}
+
+TEST(Compact, TheTermComesFromTheEntryAtTheIndex)
+{
+    DurableState state = snapshot_state(5, 0, 0, 2, 2);
+    state.log.push_back(make_entry(3, 4));
+    state.log.push_back(make_entry(4, 5));
+    Core core(make_config(21), state);
+    core.step(append_request(5, 4, 5, 0, 5, 4));
+
+    core.compact(2, "a");
+    EXPECT_EQ(core.snapshot_term(), 2u);
+    core.compact(3, "b");
+    EXPECT_EQ(core.snapshot_term(), 4u);
+}
+
+TEST(Compact, CanDropTheWholeLog)
+{
+    DurableState state = snapshot_state(3, 0, 0, 3, 3);
+    Core core(make_config(22), state);
+    core.step(append_request(3, 3, 3, 0, 3, 3));
+
+    Output out = core.compact(3, "all");
+    EXPECT_TRUE(out.save_snapshot);
+    EXPECT_TRUE(core.log().empty());
+    EXPECT_EQ(core.last_log_index(), 3u);
+    EXPECT_EQ(core.snapshot_term(), 3u);
+}
+
+TEST(Compact, NeverPastTheCommitIndex)
+{
+    DurableState state = snapshot_state(3, 0, 0, 5, 3);
+    Core core(make_config(23), state);
+    core.step(append_request(3, 5, 3, 0, 3, 3));
+    ASSERT_EQ(core.commit_index(), 3u);
+
+    Output out = core.compact(4, "too far");
+    EXPECT_FALSE(out.save_snapshot);
+    EXPECT_EQ(core.snapshot_index(), 0u);
+    EXPECT_EQ(core.log().size(), 5u);
+
+    Output at = core.compact(3, "ok");
+    EXPECT_TRUE(at.save_snapshot);
+}
+
+TEST(Compact, IgnoresAnIndexThatIsNotNewer)
+{
+    DurableState state = snapshot_state(3, 0, 0, 5, 3);
+    Core core(make_config(24), state);
+    core.step(append_request(3, 5, 3, 0, 3, 5));
+    core.compact(3, "first");
+
+    Output same = core.compact(3, "again");
+    EXPECT_FALSE(same.save_snapshot);
+    Output older = core.compact(2, "older");
+    EXPECT_FALSE(older.save_snapshot);
+    Output zero = core.compact(0, "zero");
+    EXPECT_FALSE(zero.save_snapshot);
+    EXPECT_EQ(core.snapshot_index(), 3u);
+    EXPECT_EQ(core.log().size(), 2u);
+}
+
+TEST(Compact, ReplicationContinuesAfterACompaction)
+{
+    DurableState state = snapshot_state(3, 0, 0, 4, 3);
+    Core core(make_config(25), state);
+    core.step(append_request(3, 4, 3, 0, 3, 4));
+    core.compact(4, "s");
+
+    Output out = core.step(append_request(3, 4, 3, 2, 3, 6));
+    ASSERT_EQ(out.messages.size(), 1u);
+    EXPECT_TRUE(out.messages[0].success);
+    EXPECT_EQ(out.messages[0].match_index, 6u);
+    ASSERT_EQ(out.committed.size(), 2u);
+    EXPECT_EQ(out.committed[0].index, 5u);
+    EXPECT_EQ(core.log().size(), 2u);
+}
+
+TEST(Compact, ALeaderKeepsItsPeerPositions)
+{
+    Config config = make_config(26);
+    Core core = make_leader(config, snapshot_state(3, 0, 0, 3, 3));
+    core.step(append_reply(2, core.term(), true, 4));
+    core.step(append_reply(3, core.term(), true, 4));
+    ASSERT_EQ(core.commit_index(), 4u);
+    core.compact(4, "s");
+    EXPECT_EQ(core.match_index(2), 4u);
+    EXPECT_EQ(core.next_index(2), 5u);
+    EXPECT_EQ(core.next_index(3), 5u);
+    Output out = core.propose("x");
+    ASSERT_FALSE(out.messages.empty());
+    EXPECT_EQ(out.proposed_index, 5u);
+}
