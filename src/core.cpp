@@ -20,8 +20,9 @@ Message make_reply(MessageType type, std::uint64_t id,
 
 Core::Core(const Config &config, const DurableState &state)
     : config_(config), state_(state), random_(config.seed),
-      role_(Role::Follower), leader_id_(0), commit_index_(0),
-      quiet_ticks_(0), timeout_(0), heartbeat_wait_(0)
+      role_(Role::Follower), leader_id_(0),
+      commit_index_(state.snapshot.index), quiet_ticks_(0),
+      timeout_(0), heartbeat_wait_(0)
 {
     reset_timer();
 }
@@ -132,6 +133,16 @@ std::uint64_t Core::commit_index() const
 std::uint64_t Core::last_log_index() const
 {
     return last_index(state_);
+}
+
+std::uint64_t Core::snapshot_index() const
+{
+    return state_.snapshot.index;
+}
+
+std::uint64_t Core::snapshot_term() const
+{
+    return state_.snapshot.term;
 }
 
 std::uint64_t Core::quiet_ticks() const
@@ -365,7 +376,7 @@ void Core::send_append(std::uint64_t peer, Output &out)
         {
             break;
         }
-        m.entries.push_back(state_.log[i - 1]);
+        m.entries.push_back(entry_at(i));
     }
     out.messages.push_back(m);
 }
@@ -412,7 +423,7 @@ void Core::commit_up_to(std::uint64_t index, Output &out)
     }
     for (std::uint64_t i = commit_index_ + 1; i <= index; i++)
     {
-        out.committed.push_back(state_.log[i - 1]);
+        out.committed.push_back(entry_at(i));
     }
     commit_index_ = index;
 }
@@ -421,13 +432,18 @@ void Core::store_entries(const Message &m, Output &out)
 {
     for (const LogEntry &entry : m.entries)
     {
+        if (entry.index <= state_.snapshot.index)
+        {
+            continue;
+        }
         if (entry.index <= last_index(state_))
         {
             if (term_at(entry.index) == entry.term)
             {
                 continue;
             }
-            state_.log.resize(entry.index - 1);
+            state_.log.resize(entry.index - 1 -
+                              state_.snapshot.index);
             out.truncate_from = entry.index;
         }
         state_.log.push_back(entry);
@@ -442,11 +458,20 @@ std::uint64_t Core::majority() const
 
 std::uint64_t Core::term_at(std::uint64_t index) const
 {
-    if (index == 0)
+    if (index == 0 || index < state_.snapshot.index)
     {
         return 0;
     }
-    return state_.log[index - 1].term;
+    if (index == state_.snapshot.index)
+    {
+        return state_.snapshot.term;
+    }
+    return entry_at(index).term;
+}
+
+const LogEntry &Core::entry_at(std::uint64_t index) const
+{
+    return state_.log[index - state_.snapshot.index - 1];
 }
 
 namespace
@@ -456,7 +481,7 @@ std::uint64_t last_index(const DurableState &state)
 {
     if (state.log.empty())
     {
-        return 0;
+        return state.snapshot.index;
     }
 
     return state.log.back().index;
@@ -466,7 +491,7 @@ std::uint64_t last_term(const DurableState &state)
 {
     if (state.log.empty())
     {
-        return 0;
+        return state.snapshot.term;
     }
 
     return state.log.back().term;
@@ -475,15 +500,19 @@ std::uint64_t last_term(const DurableState &state)
 bool log_matches(const DurableState &state, std::uint64_t index,
                  std::uint64_t term)
 {
-    if (index == 0)
+    if (index == 0 || index < state.snapshot.index)
     {
         return true;
+    }
+    if (index == state.snapshot.index)
+    {
+        return state.snapshot.term == term;
     }
     if (index > last_index(state))
     {
         return false;
     }
-    return state.log[index - 1].term == term;
+    return state.log[index - state.snapshot.index - 1].term == term;
 }
 
 bool is_up_to_date(const DurableState &state, const Message &m)
