@@ -73,21 +73,30 @@ InvariantTracker::check_commit_index(const NodeView &view,
                std::to_string(before.commit_index) + " to " +
                std::to_string(view.commit_index);
     }
-    if (view.commit_index > view.log->size())
+    std::uint64_t last = view.log_offset + view.log->size();
+    if (view.commit_index > last)
     {
         return label(view) + " commit index " +
                std::to_string(view.commit_index) +
-               " is past its last log index " +
-               std::to_string(view.log->size());
+               " is past its last log index " + std::to_string(last);
+    }
+    if (view.log_offset > view.commit_index)
+    {
+        return label(view) + " snapshot index " +
+               std::to_string(view.log_offset) +
+               " is past its commit index " +
+               std::to_string(view.commit_index);
     }
     return "";
 }
 
 std::string InvariantTracker::record_committed(const NodeView &view)
 {
-    for (std::uint64_t index = 1; index <= view.commit_index; index++)
+    for (std::uint64_t index = view.log_offset + 1;
+         index <= view.commit_index; index++)
     {
-        const LogEntry &entry = (*view.log)[index - 1];
+        const LogEntry &entry =
+            (*view.log)[index - view.log_offset - 1];
         auto found = committed_.find(index);
         if (found == committed_.end())
         {
@@ -127,10 +136,15 @@ std::string InvariantTracker::check_leader_completeness(
         {
             continue;
         }
-        bool missing = index > view.log->size();
+        if (index <= view.log_offset)
+        {
+            continue;
+        }
+        bool missing = index > view.log_offset + view.log->size();
         if (missing == false)
         {
-            const LogEntry &have = (*view.log)[index - 1];
+            const LogEntry &have =
+                (*view.log)[index - view.log_offset - 1];
             missing = have.term != entry.term ||
                       have.command != entry.command;
         }
