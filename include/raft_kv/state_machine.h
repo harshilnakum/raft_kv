@@ -41,6 +41,9 @@ class StateMachine
   public:
     Reply apply(const std::string &command);
 
+    std::string snapshot() const;
+    bool restore(const std::string &data);
+
     bool lookup(const std::string &key, std::string &value) const;
     std::uint64_t last_sequence(std::uint64_t client_id) const;
     std::size_t size() const;
