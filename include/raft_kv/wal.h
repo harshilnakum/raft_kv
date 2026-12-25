@@ -17,11 +17,19 @@ struct LogEntry
     std::string command;
 };
 
+struct Snapshot
+{
+    std::uint64_t index = 0;
+    std::uint64_t term = 0;
+    std::string data;
+};
+
 struct DurableState
 {
     std::uint64_t term = 0;
     std::uint64_t voted_for = 0;
     std::vector<LogEntry> log;
+    Snapshot snapshot;
 };
 
 enum class TailStatus

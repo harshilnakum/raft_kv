@@ -56,6 +56,8 @@ class Core
     std::uint64_t leader_id() const;
     std::uint64_t commit_index() const;
     std::uint64_t last_log_index() const;
+    std::uint64_t snapshot_index() const;
+    std::uint64_t snapshot_term() const;
     std::uint64_t quiet_ticks() const;
     std::uint64_t timeout() const;
     std::uint64_t next_index(std::uint64_t peer) const;
@@ -78,6 +80,7 @@ class Core
     void store_entries(const Message &m, Output &out);
     std::uint64_t majority() const;
     std::uint64_t term_at(std::uint64_t index) const;
+    const LogEntry &entry_at(std::uint64_t index) const;
 
     Config config_;
     DurableState state_;
