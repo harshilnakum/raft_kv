@@ -30,6 +30,7 @@ struct NodeSettings
     std::uint64_t max_timeout = 20;
     std::uint64_t heartbeat_ticks = 3;
     std::uint64_t max_entries_per_message = 64;
+    std::uint64_t snapshot_every = 0;
 };
 
 struct FaultPlan
@@ -53,6 +54,8 @@ struct SimStats
     std::uint64_t leader_crashes = 0;
     std::uint64_t restarts = 0;
     std::uint64_t partitions = 0;
+    std::uint64_t snapshots_taken = 0;
+    std::uint64_t snapshots_installed = 0;
 };
 
 class Simulator
@@ -87,6 +90,9 @@ class Simulator
     const History &history() const;
     bool logs_are_equal() const;
     bool logs_match_by_index_and_term() const;
+    bool state_machines_agree() const;
+    std::uint64_t applied_index(std::uint64_t id) const;
+    const StateMachine &machine(std::uint64_t id) const;
 
   private:
     void step_one_tick();
@@ -96,6 +102,9 @@ class Simulator
     void enqueue(const Message &m);
     void deliver_due();
     void record_applied(std::uint64_t id, const LogEntry &entry);
+    void install_snapshot(std::uint64_t id, const Snapshot &snapshot);
+    void maybe_compact(std::uint64_t id);
+    void check_snapshot(const Snapshot &snapshot);
     void check_leaders();
     void check_invariants();
     void record_invoked(const std::string &command);
@@ -108,6 +117,7 @@ class Simulator
     bool connected(std::uint64_t a, std::uint64_t b) const;
 
     NetworkConfig network_;
+    NodeSettings settings_;
     Random network_random_;
     Random fault_random_;
     std::vector<Core> nodes_;
@@ -117,6 +127,9 @@ class Simulator
     std::vector<std::uint64_t> restart_count_;
     std::map<std::uint64_t, int> group_of_;
     std::vector<std::vector<LogEntry>> applied_;
+    std::vector<StateMachine> machines_;
+    std::vector<std::uint64_t> applied_index_;
+    std::map<std::uint64_t, Snapshot> snapshot_of_;
     std::map<std::pair<std::uint64_t, std::uint64_t>, Message>
         pending_;
     std::map<std::uint64_t, LogEntry> committed_;
