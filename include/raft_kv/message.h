@@ -13,7 +13,8 @@ enum class MessageType
     RequestVote,
     RequestVoteReply,
     AppendEntries,
-    AppendEntriesReply
+    AppendEntriesReply,
+    InstallSnapshot
 };
 
 struct Message
@@ -30,6 +31,7 @@ struct Message
     std::vector<LogEntry> entries;
     bool success = false;
     std::uint64_t match_index = 0;
+    Snapshot snapshot;
 };
 
 } // namespace raft_kv
