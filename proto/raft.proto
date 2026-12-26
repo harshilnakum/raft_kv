@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package raft_kv.rpc;
+
+message LogEntry {
+  uint64 index = 1;
+  uint64 term = 2;
+  bytes command = 3;
+}
+
+message Snapshot {
+  uint64 index = 1;
+  uint64 term = 2;
+  bytes data = 3;
+}
+
+message Envelope {
+  enum Type {
+    REQUEST_VOTE = 0;
+    REQUEST_VOTE_REPLY = 1;
+    APPEND_ENTRIES = 2;
+    APPEND_ENTRIES_REPLY = 3;
+    INSTALL_SNAPSHOT = 4;
+  }
+
+  Type type = 1;
+  uint64 from = 2;
+  uint64 to = 3;
+  uint64 term = 4;
+  uint64 last_log_index = 5;
+  uint64 last_log_term = 6;
+  uint64 prev_log_index = 7;
+  uint64 prev_log_term = 8;
+  uint64 leader_commit = 9;
+  repeated LogEntry entries = 10;
+  bool success = 11;
+  uint64 match_index = 12;
+  uint64 read_seq = 13;
+  Snapshot snapshot = 14;
+}
+
+message Ack {}
+
+service Raft {
+  rpc Send(Envelope) returns (Ack);
+}
