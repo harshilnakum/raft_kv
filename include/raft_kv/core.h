@@ -31,6 +31,20 @@ struct Config
     std::uint64_t max_entries_per_message = 64;
 };
 
+struct ReadResult
+{
+    std::uint64_t id = 0;
+    std::uint64_t index = 0;
+    bool ok = false;
+};
+
+struct PendingRead
+{
+    std::uint64_t id = 0;
+    std::uint64_t index = 0;
+    std::uint64_t seq = 0;
+};
+
 struct Output
 {
     std::vector<Message> messages;
@@ -42,6 +56,7 @@ struct Output
     bool save_snapshot = false;
     bool install_snapshot = false;
     Snapshot snapshot;
+    std::vector<ReadResult> reads;
 };
 
 class Core
@@ -53,6 +68,7 @@ class Core
     Output step(const Message &m);
     Output propose(const std::string &command);
     Output compact(std::uint64_t index, const std::string &data);
+    Output read_index(std::uint64_t id);
 
     Role role() const;
     std::uint64_t term() const;
@@ -82,6 +98,8 @@ class Core
     void send_append(std::uint64_t peer, Output &out);
     void send_heartbeats(Output &out);
     void advance_commit(Output &out);
+    void confirm_reads(Output &out);
+    void fail_reads(Output &out);
     void commit_up_to(std::uint64_t index, Output &out);
     void store_entries(const Message &m, Output &out);
     std::uint64_t majority() const;
@@ -100,6 +118,9 @@ class Core
     std::set<std::uint64_t> votes_;
     std::map<std::uint64_t, std::uint64_t> next_index_;
     std::map<std::uint64_t, std::uint64_t> match_index_;
+    std::uint64_t read_seq_ = 0;
+    std::map<std::uint64_t, std::uint64_t> read_ack_;
+    std::vector<PendingRead> pending_reads_;
 };
 
 } // namespace raft_kv

@@ -221,6 +221,10 @@ void Core::become_follower(std::uint64_t term, Output &out)
         state_.voted_for = 0;
         out.persist_term_vote = true;
     }
+    if (role_ == Role::Leader)
+    {
+        fail_reads(out);
+    }
     role_ = Role::Follower;
     votes_.clear();
     reset_timer();
@@ -364,6 +368,9 @@ void Core::handle_append_reply(const Message &m, Output &out)
         return;
     }
 
+    read_ack_[m.from] = std::max(read_ack_[m.from], m.read_seq);
+    confirm_reads(out);
+
     if (m.success)
     {
         match_index_[m.from] =
@@ -429,6 +436,69 @@ void Core::handle_install_snapshot(const Message &m, Output &out)
     out.messages.push_back(reply);
 }
 
+Output Core::read_index(std::uint64_t id)
+{
+    Output out;
+    ReadResult refused;
+    refused.id = id;
+    bool ready = role_ == Role::Leader &&
+                 term_at(commit_index_) == state_.term;
+    if (ready == false)
+    {
+        out.reads.push_back(refused);
+        return out;
+    }
+
+    PendingRead read;
+    read.id = id;
+    read.index = commit_index_;
+    read.seq = ++read_seq_;
+    pending_reads_.push_back(read);
+    send_heartbeats(out);
+    confirm_reads(out);
+    return out;
+}
+
+void Core::confirm_reads(Output &out)
+{
+    std::vector<PendingRead> waiting;
+    for (const PendingRead &read : pending_reads_)
+    {
+        std::uint64_t acks = 1;
+        for (const auto &entry : read_ack_)
+        {
+            if (entry.second >= read.seq)
+            {
+                acks++;
+            }
+        }
+
+        if (acks < majority())
+        {
+            waiting.push_back(read);
+            continue;
+        }
+        ReadResult result;
+        result.id = read.id;
+        result.index = read.index;
+        result.ok = true;
+        out.reads.push_back(result);
+    }
+    pending_reads_ = waiting;
+}
+
+void Core::fail_reads(Output &out)
+{
+    for (const PendingRead &read : pending_reads_)
+    {
+        ReadResult result;
+        result.id = read.id;
+        out.reads.push_back(result);
+    }
+    pending_reads_.clear();
+    read_ack_.clear();
+}
+
 void Core::send_snapshot(std::uint64_t peer, Output &out)
 {
     Message m;
@@ -436,6 +506,7 @@ void Core::send_snapshot(std::uint64_t peer, Output &out)
     m.from = config_.id;
     m.to = peer;
     m.term = state_.term;
+    m.read_seq = read_seq_;
     m.snapshot = state_.snapshot;
     out.messages.push_back(m);
 }
@@ -453,6 +524,7 @@ void Core::send_append(std::uint64_t peer, Output &out)
     m.from = config_.id;
     m.to = peer;
     m.term = state_.term;
+    m.read_seq = read_seq_;
     m.prev_log_index = next - 1;
     m.prev_log_term = term_at(next - 1);
     m.leader_commit = commit_index_;
@@ -620,6 +692,7 @@ Message make_reply(MessageType type, std::uint64_t id,
     reply.from = id;
     reply.to = m.from;
     reply.term = term;
+    reply.read_seq = m.read_seq;
     return reply;
 }
 

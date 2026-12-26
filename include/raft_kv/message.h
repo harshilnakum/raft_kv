@@ -31,6 +31,7 @@ struct Message
     std::vector<LogEntry> entries;
     bool success = false;
     std::uint64_t match_index = 0;
+    std::uint64_t read_seq = 0;
     Snapshot snapshot;
 };
 

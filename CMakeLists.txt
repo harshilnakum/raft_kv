@@ -46,6 +46,7 @@ add_executable(
     tests/core_vote_test.cpp
     tests/core_replication_test.cpp
     tests/core_snapshot_test.cpp
+    tests/core_read_test.cpp
     tests/cluster_test.cpp
     tests/command_test.cpp
     tests/state_machine_test.cpp
