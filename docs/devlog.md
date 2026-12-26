@@ -100,4 +100,15 @@
 - Two new campaigns send client reads through ReadIndex to a random node that thinks it is the leader. Both pass at 3000 seeds each.
 - 393 tests pass. The mutation list has 76 bugs. All 30 new ones are killed by the whole suite. The campaigns alone kill 7 of the 20 read mutants. One simulator mutant was equivalent and was removed.
 - Decision 0011 has the details and the weak spots.
-- Next: the gRPC transport.
+- Next: the gRPC transport (below).
+
+
+## Day 10, Dec 26 (raft_kv transport)
+
+- Added a protobuf schema for the five Raft messages plus the snapshot payload, and two conversion functions between `Message` and the wire type. An unknown type is rejected and leaves the target untouched.
+- Added `GrpcServer` and `GrpcClient`. The client keeps one worker thread and one queue per peer. A send never blocks the Raft loop. Every call has a deadline.
+- The transport is built only when `RAFT_KV_GRPC` is on (default). The main test binary does not link gRPC.
+- 24 new tests, 417 in total. `make check` passes. 14 transport and conversion mutants were tried by hand, 1 first survived (the call deadline) and got a test.
+- The transport has not run inside a real cluster yet. That is Day 11.
+- Decision 0012 has the details and the weak spots.
+- Next: the node binary, a 3-node cluster and a kill -9 failover test.
