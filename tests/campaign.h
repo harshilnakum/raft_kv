@@ -29,6 +29,7 @@ void drive_clients(raft_kv::Simulator &sim,
                    std::vector<Client> &clients,
                    raft_kv::Random &random, int rounds,
                    const raft_kv::FaultPlan &plan,
-                   std::uint64_t stale_retry_per_mille = 0);
+                   std::uint64_t stale_retry_per_mille = 0,
+                   std::uint64_t read_per_mille = 0);
 
 } // namespace raft_kv_test

@@ -1,6 +1,9 @@
 #include "campaign.h"
 
 #include <cstdlib>
+#include <vector>
+
+#include "raft_kv/command.h"
 
 #include "kv_helpers.h"
 
@@ -17,6 +20,8 @@ namespace
 {
 
 std::string next_command(Random &random, Client &client);
+bool try_read(Simulator &sim, const Client &client, Random &random,
+              std::uint64_t read_per_mille);
 
 } // namespace
 
@@ -60,7 +65,8 @@ const Operation *find_op(const History &history, std::uint64_t client,
 
 void drive_clients(Simulator &sim, std::vector<Client> &clients,
                    Random &random, int rounds, const FaultPlan &plan,
-                   std::uint64_t stale_retry_per_mille)
+                   std::uint64_t stale_retry_per_mille,
+                   std::uint64_t read_per_mille)
 {
     for (int i = 0; i < rounds; i++)
     {
@@ -80,6 +86,10 @@ void drive_clients(Simulator &sim, std::vector<Client> &clients,
             {
                 sim.propose_on_leader(client.previous);
             }
+            if (try_read(sim, client, random, read_per_mille))
+            {
+                continue;
+            }
             sim.propose_on_leader(client.command);
         }
         sim.run_ticks_with_faults(4, plan);
@@ -88,6 +98,40 @@ void drive_clients(Simulator &sim, std::vector<Client> &clients,
 
 namespace
 {
+
+bool try_read(Simulator &sim, const Client &client, Random &random,
+              std::uint64_t read_per_mille)
+{
+    raft_kv::Command command;
+    if (raft_kv::decode_command(client.command, command) == false)
+    {
+        return false;
+    }
+    if (command.type != raft_kv::CommandType::Get ||
+        random.range(0, 999) >= read_per_mille)
+    {
+        return false;
+    }
+
+    std::vector<std::uint64_t> leaders;
+    for (int id = 1; id <= sim.size(); id++)
+    {
+        std::uint64_t node = static_cast<std::uint64_t>(id);
+        if (sim.is_up(node) &&
+            sim.node(node).role() == raft_kv::Role::Leader)
+        {
+            leaders.push_back(node);
+        }
+    }
+    if (leaders.empty())
+    {
+        return true;
+    }
+    std::uint64_t pick = random.range(0, leaders.size() - 1);
+    sim.read(leaders[pick], command.client_id, command.sequence,
+             command.key);
+    return true;
+}
 
 std::string next_command(Random &random, Client &client)
 {
