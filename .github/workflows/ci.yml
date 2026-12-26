@@ -10,5 +10,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y clang-format
+      - run: sudo apt-get update && sudo apt-get install -y clang-format pkg-config libgrpc++-dev libprotobuf-dev protobuf-compiler protobuf-compiler-grpc
       - run: make check
