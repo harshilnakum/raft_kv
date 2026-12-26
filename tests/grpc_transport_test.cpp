@@ -264,13 +264,14 @@ TEST(GrpcTransport, APeerThatComesUpLaterReceivesNewMessages)
     EXPECT_FALSE(inbox.items().empty());
 }
 
+void sleep_on_message(const Message &)
+{
+    std::this_thread::sleep_for(std::chrono::milliseconds(800));
+}
+
 TEST(GrpcTransport, ASlowPeerIsGivenUpOnAtTheDeadline)
 {
-    GrpcServer server(
-        [](const Message &) {
-            std::this_thread::sleep_for(
-                std::chrono::milliseconds(800));
-        });
+    GrpcServer server(sleep_on_message);
     ASSERT_TRUE(server.start("127.0.0.1:0"));
     GrpcClient client({{2, local(server.port())}}, 100);
     client.send(numbered(2, 1));
