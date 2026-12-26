@@ -53,6 +53,7 @@ add_executable(
     tests/kv_cluster_test.cpp
     tests/simulator_test.cpp
     tests/simulator_snapshot_test.cpp
+    tests/simulator_read_test.cpp
     tests/linearizability_test.cpp
     tests/invariants_test.cpp
     tests/history_test.cpp

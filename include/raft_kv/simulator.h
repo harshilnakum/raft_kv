@@ -56,6 +56,20 @@ struct SimStats
     std::uint64_t partitions = 0;
     std::uint64_t snapshots_taken = 0;
     std::uint64_t snapshots_installed = 0;
+    std::uint64_t reads_started = 0;
+    std::uint64_t reads_refused = 0;
+    std::uint64_t reads_failed = 0;
+    std::uint64_t reads_served = 0;
+};
+
+struct HeldRead
+{
+    std::uint64_t node = 0;
+    std::uint64_t client_id = 0;
+    std::uint64_t sequence = 0;
+    std::string key;
+    std::uint64_t index = 0;
+    bool confirmed = false;
 };
 
 class Simulator
@@ -70,6 +84,8 @@ class Simulator
     void recover_everything();
     bool propose(std::uint64_t id, const std::string &command);
     bool propose_on_leader(const std::string &command);
+    bool read(std::uint64_t id, std::uint64_t client_id,
+              std::uint64_t sequence, const std::string &key);
     void crash(std::uint64_t id);
     void restart(std::uint64_t id);
     void
@@ -104,6 +120,9 @@ class Simulator
     void record_applied(std::uint64_t id, const LogEntry &entry);
     void install_snapshot(std::uint64_t id, const Snapshot &snapshot);
     void maybe_compact(std::uint64_t id);
+    void handle_reads(std::uint64_t id, const Output &out);
+    void serve_reads(std::uint64_t id);
+    void drop_reads(std::uint64_t id);
     void check_snapshot(const Snapshot &snapshot);
     void check_leaders();
     void check_invariants();
@@ -130,6 +149,8 @@ class Simulator
     std::vector<StateMachine> machines_;
     std::vector<std::uint64_t> applied_index_;
     std::map<std::uint64_t, Snapshot> snapshot_of_;
+    std::map<std::uint64_t, HeldRead> held_reads_;
+    std::uint64_t next_read_ = 1;
     std::map<std::pair<std::uint64_t, std::uint64_t>, Message>
         pending_;
     std::map<std::uint64_t, LogEntry> committed_;
