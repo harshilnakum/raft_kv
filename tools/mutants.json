@@ -418,5 +418,41 @@
     "file": "src/core.cpp",
     "old": "    read_ack_[m.from] = std::max(read_ack_[m.from], m.read_seq);",
     "new": "    read_ack_[m.from] = m.read_seq;"
+  },
+  {
+    "name": "sim-read-ignores-confirmation",
+    "file": "src/simulator.cpp",
+    "old": "    bool ready = held.node == id && held.confirmed &&",
+    "new": "    bool ready = held.node == id &&"
+  },
+  {
+    "name": "sim-read-completes-twice",
+    "file": "src/simulator.cpp",
+    "old": "            if (op.completed == false)\n            {\n                op.completed = true;",
+    "new": "            if (true)\n            {\n                op.completed = true;"
+  },
+  {
+    "name": "sim-crash-keeps-held-reads",
+    "file": "src/simulator.cpp",
+    "old": "    drop_reads(id);\n",
+    "new": ""
+  },
+  {
+    "name": "sim-read-reports-found-as-missing",
+    "file": "src/simulator.cpp",
+    "old": "    op.status = Status::Ok;\n                if (exists == false)",
+    "new": "    op.status = Status::Ok;\n                if (exists)"
+  },
+  {
+    "name": "sim-read-skips-refusal-check",
+    "file": "src/simulator.cpp",
+    "old": "        if (result.id == token && result.ok == false)",
+    "new": "        if (false)"
+  },
+  {
+    "name": "sim-read-failure-ignored",
+    "file": "src/simulator.cpp",
+    "old": "        if (result.ok == false)\n        {\n            held_reads_.erase(found);",
+    "new": "        if (false)\n        {\n            held_reads_.erase(found);"
   }
 ]
