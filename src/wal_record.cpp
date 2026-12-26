@@ -141,7 +141,7 @@ std::uint32_t read_u32(const std::string &buffer, std::size_t offset)
 
 bool is_known_type(std::uint8_t value)
 {
-    return value >= 1 && value <= 3;
+    return value >= 1 && value <= 4;
 }
 
 } // namespace

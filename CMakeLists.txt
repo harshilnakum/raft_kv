@@ -39,6 +39,7 @@ add_executable(
     tests/version_test.cpp
     tests/wal_record_test.cpp
     tests/wal_test.cpp
+    tests/wal_snapshot_test.cpp
     tests/random_test.cpp
     tests/core_test.cpp
     tests/cluster.cpp
