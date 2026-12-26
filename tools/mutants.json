@@ -334,5 +334,89 @@
     "file": "src/wal.cpp",
     "old": "std::rename(temp.c_str(), path_.c_str()) != 0",
     "new": "false"
+  },
+  {
+    "name": "read-serves-on-a-follower",
+    "file": "src/core.cpp",
+    "old": "    bool ready = role_ == Role::Leader &&\n                 term_at(commit_index_) == state_.term;",
+    "new": "    bool ready = term_at(commit_index_) == state_.term;"
+  },
+  {
+    "name": "read-skips-the-term-check",
+    "file": "src/core.cpp",
+    "old": "                 term_at(commit_index_) == state_.term;",
+    "new": "                 true;"
+  },
+  {
+    "name": "read-confirms-without-a-majority",
+    "file": "src/core.cpp",
+    "old": "        if (acks < majority())",
+    "new": "        if (false)"
+  },
+  {
+    "name": "read-counts-every-ack",
+    "file": "src/core.cpp",
+    "old": "            if (entry.second >= read.seq)",
+    "new": "            if (true)"
+  },
+  {
+    "name": "read-needs-a-newer-sequence",
+    "file": "src/core.cpp",
+    "old": "            if (entry.second >= read.seq)",
+    "new": "            if (entry.second > read.seq)"
+  },
+  {
+    "name": "read-does-not-count-the-leader",
+    "file": "src/core.cpp",
+    "old": "        std::uint64_t acks = 1;",
+    "new": "        std::uint64_t acks = 0;"
+  },
+  {
+    "name": "read-uses-the-last-index",
+    "file": "src/core.cpp",
+    "old": "    read.index = commit_index_;",
+    "new": "    read.index = last_index(state_);"
+  },
+  {
+    "name": "read-sequence-never-grows",
+    "file": "src/core.cpp",
+    "old": "    read.seq = ++read_seq_;",
+    "new": "    read.seq = read_seq_;"
+  },
+  {
+    "name": "read-survives-a-step-down",
+    "file": "src/core.cpp",
+    "old": "    if (role_ == Role::Leader)\n    {\n        fail_reads(out);\n    }\n",
+    "new": ""
+  },
+  {
+    "name": "follower-forgets-the-read-sequence",
+    "file": "src/core.cpp",
+    "old": "    reply.read_seq = m.read_seq;\n",
+    "new": ""
+  },
+  {
+    "name": "append-carries-no-read-sequence",
+    "file": "src/core.cpp",
+    "old": "    m.term = state_.term;\n    m.read_seq = read_seq_;\n    m.prev_log_index = next - 1;",
+    "new": "    m.term = state_.term;\n    m.prev_log_index = next - 1;"
+  },
+  {
+    "name": "snapshot-carries-no-read-sequence",
+    "file": "src/core.cpp",
+    "old": "    m.term = state_.term;\n    m.read_seq = read_seq_;\n    m.snapshot = state_.snapshot;",
+    "new": "    m.term = state_.term;\n    m.snapshot = state_.snapshot;"
+  },
+  {
+    "name": "reply-ack-is-not-recorded",
+    "file": "src/core.cpp",
+    "old": "    read_ack_[m.from] = std::max(read_ack_[m.from], m.read_seq);\n",
+    "new": ""
+  },
+  {
+    "name": "reply-ack-can-go-backwards",
+    "file": "src/core.cpp",
+    "old": "    read_ack_[m.from] = std::max(read_ack_[m.from], m.read_seq);",
+    "new": "    read_ack_[m.from] = m.read_seq;"
   }
 ]
