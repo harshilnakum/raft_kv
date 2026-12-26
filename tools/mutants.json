@@ -274,5 +274,65 @@
     "file": "src/core.cpp",
     "old": "commit_index_(state.snapshot.index),",
     "new": "commit_index_(0),"
+  },
+  {
+    "name": "wal-truncate-into-the-snapshot",
+    "file": "src/wal.cpp",
+    "old": "if (index <= snapshot_index_ || index > last_index_ + 1)",
+    "new": "if (index > last_index_ + 1)"
+  },
+  {
+    "name": "wal-accepts-older-snapshot",
+    "file": "src/wal.cpp",
+    "old": "    if (snapshot.index < snapshot_index_)\n",
+    "new": "    if (false)\n"
+  },
+  {
+    "name": "wal-snapshot-keeps-last-index",
+    "file": "src/wal.cpp",
+    "old": "    if (last_index_ < snapshot.index)\n",
+    "new": "    if (false)\n"
+  },
+  {
+    "name": "wal-rewrite-drops-the-snapshot",
+    "file": "src/wal.cpp",
+    "old": "    if (state.snapshot.index > 0)\n",
+    "new": "    if (false)\n"
+  },
+  {
+    "name": "wal-replay-entry-ignores-base",
+    "file": "src/wal.cpp",
+    "old": "if (entry.index != base + state.log.size() + 1)",
+    "new": "if (entry.index != state.log.size() + 1)"
+  },
+  {
+    "name": "wal-replay-truncate-ignores-base",
+    "file": "src/wal.cpp",
+    "old": "static_cast<std::ptrdiff_t>(from - base - 1)",
+    "new": "static_cast<std::ptrdiff_t>(from - 1)"
+  },
+  {
+    "name": "wal-replay-snapshot-keeps-covered",
+    "file": "src/wal.cpp",
+    "old": "state.log.erase(state.log.begin(), last);",
+    "new": ""
+  },
+  {
+    "name": "wal-replay-accepts-older-snapshot",
+    "file": "src/wal.cpp",
+    "old": "    if (snapshot.index < base)\n",
+    "new": "    if (false)\n"
+  },
+  {
+    "name": "wal-open-keeps-stale-temp",
+    "file": "src/wal.cpp",
+    "old": "    std::filesystem::remove(path + \".tmp\", ignored);\n",
+    "new": ""
+  },
+  {
+    "name": "wal-rewrite-skips-rename",
+    "file": "src/wal.cpp",
+    "old": "std::rename(temp.c_str(), path_.c_str()) != 0",
+    "new": "false"
   }
 ]
