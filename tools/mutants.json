@@ -274,5 +274,185 @@
     "file": "src/core.cpp",
     "old": "commit_index_(state.snapshot.index),",
     "new": "commit_index_(0),"
+  },
+  {
+    "name": "wal-truncate-into-the-snapshot",
+    "file": "src/wal.cpp",
+    "old": "if (index <= snapshot_index_ || index > last_index_ + 1)",
+    "new": "if (index > last_index_ + 1)"
+  },
+  {
+    "name": "wal-accepts-older-snapshot",
+    "file": "src/wal.cpp",
+    "old": "    if (snapshot.index < snapshot_index_)\n",
+    "new": "    if (false)\n"
+  },
+  {
+    "name": "wal-snapshot-keeps-last-index",
+    "file": "src/wal.cpp",
+    "old": "    if (last_index_ < snapshot.index)\n",
+    "new": "    if (false)\n"
+  },
+  {
+    "name": "wal-rewrite-drops-the-snapshot",
+    "file": "src/wal.cpp",
+    "old": "    if (state.snapshot.index > 0)\n",
+    "new": "    if (false)\n"
+  },
+  {
+    "name": "wal-replay-entry-ignores-base",
+    "file": "src/wal.cpp",
+    "old": "if (entry.index != base + state.log.size() + 1)",
+    "new": "if (entry.index != state.log.size() + 1)"
+  },
+  {
+    "name": "wal-replay-truncate-ignores-base",
+    "file": "src/wal.cpp",
+    "old": "static_cast<std::ptrdiff_t>(from - base - 1)",
+    "new": "static_cast<std::ptrdiff_t>(from - 1)"
+  },
+  {
+    "name": "wal-replay-snapshot-keeps-covered",
+    "file": "src/wal.cpp",
+    "old": "state.log.erase(state.log.begin(), last);",
+    "new": ""
+  },
+  {
+    "name": "wal-replay-accepts-older-snapshot",
+    "file": "src/wal.cpp",
+    "old": "    if (snapshot.index < base)\n",
+    "new": "    if (false)\n"
+  },
+  {
+    "name": "wal-open-keeps-stale-temp",
+    "file": "src/wal.cpp",
+    "old": "    std::filesystem::remove(path + \".tmp\", ignored);\n",
+    "new": ""
+  },
+  {
+    "name": "wal-rewrite-skips-rename",
+    "file": "src/wal.cpp",
+    "old": "std::rename(temp.c_str(), path_.c_str()) != 0",
+    "new": "false"
+  },
+  {
+    "name": "read-serves-on-a-follower",
+    "file": "src/core.cpp",
+    "old": "    bool ready = role_ == Role::Leader &&\n                 term_at(commit_index_) == state_.term;",
+    "new": "    bool ready = term_at(commit_index_) == state_.term;"
+  },
+  {
+    "name": "read-skips-the-term-check",
+    "file": "src/core.cpp",
+    "old": "                 term_at(commit_index_) == state_.term;",
+    "new": "                 true;"
+  },
+  {
+    "name": "read-confirms-without-a-majority",
+    "file": "src/core.cpp",
+    "old": "        if (acks < majority())",
+    "new": "        if (false)"
+  },
+  {
+    "name": "read-counts-every-ack",
+    "file": "src/core.cpp",
+    "old": "            if (entry.second >= read.seq)",
+    "new": "            if (true)"
+  },
+  {
+    "name": "read-needs-a-newer-sequence",
+    "file": "src/core.cpp",
+    "old": "            if (entry.second >= read.seq)",
+    "new": "            if (entry.second > read.seq)"
+  },
+  {
+    "name": "read-does-not-count-the-leader",
+    "file": "src/core.cpp",
+    "old": "        std::uint64_t acks = 1;",
+    "new": "        std::uint64_t acks = 0;"
+  },
+  {
+    "name": "read-uses-the-last-index",
+    "file": "src/core.cpp",
+    "old": "    read.index = commit_index_;",
+    "new": "    read.index = last_index(state_);"
+  },
+  {
+    "name": "read-sequence-never-grows",
+    "file": "src/core.cpp",
+    "old": "    read.seq = ++read_seq_;",
+    "new": "    read.seq = read_seq_;"
+  },
+  {
+    "name": "read-survives-a-step-down",
+    "file": "src/core.cpp",
+    "old": "    if (role_ == Role::Leader)\n    {\n        fail_reads(out);\n    }\n",
+    "new": ""
+  },
+  {
+    "name": "follower-forgets-the-read-sequence",
+    "file": "src/core.cpp",
+    "old": "    reply.read_seq = m.read_seq;\n",
+    "new": ""
+  },
+  {
+    "name": "append-carries-no-read-sequence",
+    "file": "src/core.cpp",
+    "old": "    m.term = state_.term;\n    m.read_seq = read_seq_;\n    m.prev_log_index = next - 1;",
+    "new": "    m.term = state_.term;\n    m.prev_log_index = next - 1;"
+  },
+  {
+    "name": "snapshot-carries-no-read-sequence",
+    "file": "src/core.cpp",
+    "old": "    m.term = state_.term;\n    m.read_seq = read_seq_;\n    m.snapshot = state_.snapshot;",
+    "new": "    m.term = state_.term;\n    m.snapshot = state_.snapshot;"
+  },
+  {
+    "name": "reply-ack-is-not-recorded",
+    "file": "src/core.cpp",
+    "old": "    read_ack_[m.from] = std::max(read_ack_[m.from], m.read_seq);\n",
+    "new": ""
+  },
+  {
+    "name": "reply-ack-can-go-backwards",
+    "file": "src/core.cpp",
+    "old": "    read_ack_[m.from] = std::max(read_ack_[m.from], m.read_seq);",
+    "new": "    read_ack_[m.from] = m.read_seq;"
+  },
+  {
+    "name": "sim-read-ignores-confirmation",
+    "file": "src/simulator.cpp",
+    "old": "    bool ready = held.node == id && held.confirmed &&",
+    "new": "    bool ready = held.node == id &&"
+  },
+  {
+    "name": "sim-read-completes-twice",
+    "file": "src/simulator.cpp",
+    "old": "            if (op.completed == false)\n            {\n                op.completed = true;",
+    "new": "            if (true)\n            {\n                op.completed = true;"
+  },
+  {
+    "name": "sim-crash-keeps-held-reads",
+    "file": "src/simulator.cpp",
+    "old": "    drop_reads(id);\n",
+    "new": ""
+  },
+  {
+    "name": "sim-read-reports-found-as-missing",
+    "file": "src/simulator.cpp",
+    "old": "    op.status = Status::Ok;\n                if (exists == false)",
+    "new": "    op.status = Status::Ok;\n                if (exists)"
+  },
+  {
+    "name": "sim-read-skips-refusal-check",
+    "file": "src/simulator.cpp",
+    "old": "        if (result.id == token && result.ok == false)",
+    "new": "        if (false)"
+  },
+  {
+    "name": "sim-read-failure-ignored",
+    "file": "src/simulator.cpp",
+    "old": "        if (result.ok == false)\n        {\n            held_reads_.erase(found);",
+    "new": "        if (false)\n        {\n            held_reads_.erase(found);"
   }
 ]

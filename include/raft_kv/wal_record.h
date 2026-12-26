@@ -12,6 +12,7 @@ enum class RecordType : std::uint8_t
     Entry = 1,
     TermVote = 2,
     Truncate = 3,
+    Snapshot = 4,
 };
 
 struct Record

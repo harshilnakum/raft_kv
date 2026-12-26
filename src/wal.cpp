@@ -5,8 +5,10 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <system_error>
 
 namespace raft_kv
 {
@@ -21,8 +23,12 @@ bool read_all(int fd, std::string &out);
 void put_u64(std::string &out, std::uint64_t value);
 std::uint64_t get_u64(const std::string &buffer, std::size_t offset);
 bool apply_record(const Record &record, DurableState &state);
+bool apply_snapshot(const std::string &payload, DurableState &state);
 void replay_buffer(const std::string &data, ReplayResult &result);
 std::string describe_errno(const std::string &what);
+std::string entry_record_bytes(const LogEntry &entry);
+std::string term_vote_record_bytes(const DurableState &state);
+std::string snapshot_record_bytes(const Snapshot &snapshot);
 
 } // namespace
 
@@ -49,6 +55,9 @@ ReplayResult Wal::open(const std::string &path)
 {
     ReplayResult result;
     close();
+    path_ = path;
+    std::error_code ignored;
+    std::filesystem::remove(path + ".tmp", ignored);
 
     bool existed = file_exists(path);
     int flags = O_RDWR | O_CREAT | O_APPEND | O_CLOEXEC;
@@ -93,7 +102,8 @@ ReplayResult Wal::open(const std::string &path)
         }
     }
 
-    last_index_ = result.state.log.size();
+    snapshot_index_ = result.state.snapshot.index;
+    last_index_ = snapshot_index_ + result.state.log.size();
     return result;
 }
 
@@ -130,7 +140,7 @@ bool Wal::save_term_vote(std::uint64_t term, std::uint64_t voted_for)
 
 bool Wal::truncate_from(std::uint64_t index)
 {
-    if (index < 1 || index > last_index_ + 1)
+    if (index <= snapshot_index_ || index > last_index_ + 1)
     {
         error_ = "truncate index is outside the log";
         return false;
@@ -145,6 +155,82 @@ bool Wal::truncate_from(std::uint64_t index)
     }
 
     last_index_ = index - 1;
+    return true;
+}
+
+bool Wal::save_snapshot(const Snapshot &snapshot)
+{
+    if (snapshot.index < snapshot_index_)
+    {
+        error_ = "snapshot is older than the saved one";
+        return false;
+    }
+
+    Record record;
+    record.type = RecordType::Snapshot;
+    put_u64(record.payload, snapshot.index);
+    put_u64(record.payload, snapshot.term);
+    record.payload += snapshot.data;
+    if (!write_record(record))
+    {
+        return false;
+    }
+
+    snapshot_index_ = snapshot.index;
+    if (last_index_ < snapshot.index)
+    {
+        last_index_ = snapshot.index;
+    }
+    return true;
+}
+
+bool Wal::rewrite(const DurableState &state)
+{
+    if (fd_ < 0)
+    {
+        error_ = "wal is not open";
+        return false;
+    }
+
+    std::string bytes = term_vote_record_bytes(state);
+    if (state.snapshot.index > 0)
+    {
+        bytes += snapshot_record_bytes(state.snapshot);
+    }
+    for (const LogEntry &entry : state.log)
+    {
+        bytes += entry_record_bytes(entry);
+    }
+
+    std::string temp = path_ + ".tmp";
+    int flags = O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC;
+    int temp_fd = ::open(temp.c_str(), flags, 0644);
+    if (temp_fd < 0)
+    {
+        error_ = describe_errno("open " + temp);
+        return false;
+    }
+
+    bool written = write_all(temp_fd, bytes) && fsync(temp_fd) == 0;
+    ::close(temp_fd);
+    if (!written || std::rename(temp.c_str(), path_.c_str()) != 0 ||
+        !sync_parent_dir(path_))
+    {
+        error_ = describe_errno("rewrite " + path_);
+        std::error_code ignored;
+        std::filesystem::remove(temp, ignored);
+        return false;
+    }
+
+    close();
+    fd_ = ::open(path_.c_str(), O_RDWR | O_APPEND | O_CLOEXEC);
+    if (fd_ < 0)
+    {
+        error_ = describe_errno("reopen " + path_);
+        return false;
+    }
+    snapshot_index_ = state.snapshot.index;
+    last_index_ = snapshot_index_ + state.log.size();
     return true;
 }
 
@@ -211,6 +297,7 @@ void replay_buffer(const std::string &data, ReplayResult &result)
 bool apply_record(const Record &record, DurableState &state)
 {
     const std::string &payload = record.payload;
+    std::uint64_t base = state.snapshot.index;
 
     if (record.type == RecordType::Entry)
     {
@@ -222,7 +309,7 @@ bool apply_record(const Record &record, DurableState &state)
         entry.index = get_u64(payload, 0);
         entry.term = get_u64(payload, 8);
         entry.command = payload.substr(16);
-        if (entry.index != state.log.size() + 1)
+        if (entry.index != base + state.log.size() + 1)
         {
             return false;
         }
@@ -241,18 +328,54 @@ bool apply_record(const Record &record, DurableState &state)
         return true;
     }
 
+    if (record.type == RecordType::Snapshot)
+    {
+        return apply_snapshot(payload, state);
+    }
+
     if (payload.size() != 8)
     {
         return false;
     }
     std::uint64_t from = get_u64(payload, 0);
-    if (from < 1 || from > state.log.size() + 1)
+    if (from <= base || from > base + state.log.size() + 1)
     {
         return false;
     }
-    auto first =
-        state.log.begin() + static_cast<std::ptrdiff_t>(from - 1);
+    auto first = state.log.begin() +
+                 static_cast<std::ptrdiff_t>(from - base - 1);
     state.log.erase(first, state.log.end());
+    return true;
+}
+
+bool apply_snapshot(const std::string &payload, DurableState &state)
+{
+    if (payload.size() < 16)
+    {
+        return false;
+    }
+    Snapshot snapshot;
+    snapshot.index = get_u64(payload, 0);
+    snapshot.term = get_u64(payload, 8);
+    snapshot.data = payload.substr(16);
+    std::uint64_t base = state.snapshot.index;
+    if (snapshot.index < base)
+    {
+        return false;
+    }
+
+    std::uint64_t drop = snapshot.index - base;
+    if (drop >= state.log.size())
+    {
+        state.log.clear();
+    }
+    else
+    {
+        auto last =
+            state.log.begin() + static_cast<std::ptrdiff_t>(drop);
+        state.log.erase(state.log.begin(), last);
+    }
+    state.snapshot = snapshot;
     return true;
 }
 
@@ -346,6 +469,35 @@ std::uint64_t get_u64(const std::string &buffer, std::size_t offset)
         value = (value << 8) | byte;
     }
     return value;
+}
+
+std::string entry_record_bytes(const LogEntry &entry)
+{
+    Record record;
+    record.type = RecordType::Entry;
+    put_u64(record.payload, entry.index);
+    put_u64(record.payload, entry.term);
+    record.payload += entry.command;
+    return encode_record(record);
+}
+
+std::string term_vote_record_bytes(const DurableState &state)
+{
+    Record record;
+    record.type = RecordType::TermVote;
+    put_u64(record.payload, state.term);
+    put_u64(record.payload, state.voted_for);
+    return encode_record(record);
+}
+
+std::string snapshot_record_bytes(const Snapshot &snapshot)
+{
+    Record record;
+    record.type = RecordType::Snapshot;
+    put_u64(record.payload, snapshot.index);
+    put_u64(record.payload, snapshot.term);
+    record.payload += snapshot.data;
+    return encode_record(record);
 }
 
 std::string describe_errno(const std::string &what)

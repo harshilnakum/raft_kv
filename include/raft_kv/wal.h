@@ -61,6 +61,8 @@ class Wal
     bool append_entry(const LogEntry &entry);
     bool save_term_vote(std::uint64_t term, std::uint64_t voted_for);
     bool truncate_from(std::uint64_t index);
+    bool save_snapshot(const Snapshot &snapshot);
+    bool rewrite(const DurableState &state);
     void close();
     const std::string &last_error() const;
 
@@ -68,6 +70,8 @@ class Wal
     bool write_record(const Record &record);
 
     int fd_ = -1;
+    std::string path_;
+    std::uint64_t snapshot_index_ = 0;
     std::uint64_t last_index_ = 0;
     std::string error_;
 };

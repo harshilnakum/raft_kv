@@ -34,6 +34,7 @@ struct Hunt
     int clients = 3;
     int rounds = 80;
     std::uint64_t stale_retry_per_mille = 0;
+    std::uint64_t read_per_mille = 0;
 };
 
 Hunt leader_crash_hunt();
@@ -41,6 +42,8 @@ Hunt slow_network_hunt();
 Hunt stale_retry_hunt();
 Hunt snapshot_hunt();
 Hunt snapshot_crash_hunt();
+Hunt read_partition_hunt();
+Hunt read_crash_hunt();
 std::string run_hunt(const Hunt &hunt, std::uint64_t seed,
                      Simulator &sim);
 
@@ -124,6 +127,46 @@ TEST(Hunt, TheSnapshotHuntsReallyTakeAndInstallSnapshots)
     EXPECT_GT(taken, 200u);
     EXPECT_GT(installed, 20u);
     EXPECT_GT(restarts, 50u);
+}
+
+TEST(Hunt, ReadsStayLinearizableAcrossPartitions)
+{
+    Hunt hunt = read_partition_hunt();
+    for (std::uint64_t seed = 1;
+         seed <= (std::uint64_t)seed_count(200); seed++)
+    {
+        Simulator sim(hunt.size, seed, hunt.network, hunt.settings);
+        EXPECT_EQ(run_hunt(hunt, seed, sim), "") << "seed " << seed;
+    }
+}
+
+TEST(Hunt, ReadsStayLinearizableAcrossCrashesAndSnapshots)
+{
+    Hunt hunt = read_crash_hunt();
+    for (std::uint64_t seed = 1;
+         seed <= (std::uint64_t)seed_count(200); seed++)
+    {
+        Simulator sim(hunt.size, seed, hunt.network, hunt.settings);
+        EXPECT_EQ(run_hunt(hunt, seed, sim), "") << "seed " << seed;
+    }
+}
+
+TEST(Hunt, TheReadHuntsReallyServeReadsAndRefuseSome)
+{
+    std::uint64_t served = 0;
+    std::uint64_t failed = 0;
+    std::uint64_t refused = 0;
+    for (std::uint64_t seed = 1; seed <= 20; seed++)
+    {
+        Hunt hunt = read_partition_hunt();
+        Simulator sim(hunt.size, seed, hunt.network, hunt.settings);
+        run_hunt(hunt, seed, sim);
+        served += sim.stats().reads_served;
+        failed += sim.stats().reads_failed;
+        refused += sim.stats().reads_refused;
+    }
+    EXPECT_GT(served, 200u);
+    EXPECT_GT(failed + refused, 10u);
 }
 
 TEST(Liveness, AHealthyClusterKeepsItsLeader)
@@ -284,6 +327,28 @@ Hunt snapshot_crash_hunt()
     return hunt;
 }
 
+Hunt read_partition_hunt()
+{
+    Hunt hunt;
+    hunt.size = 5;
+    hunt.network.max_delay = 5;
+    hunt.network.drop_per_mille = 40;
+    hunt.plan.partition_per_mille = 30;
+    hunt.plan.heal_per_mille = 30;
+    hunt.plan.crash_per_mille = 0;
+    hunt.clients = 3;
+    hunt.rounds = 80;
+    hunt.read_per_mille = 700;
+    return hunt;
+}
+
+Hunt read_crash_hunt()
+{
+    Hunt hunt = snapshot_crash_hunt();
+    hunt.read_per_mille = 700;
+    return hunt;
+}
+
 std::string run_hunt(const Hunt &hunt, std::uint64_t seed,
                      Simulator &sim)
 {
@@ -291,7 +356,7 @@ std::string run_hunt(const Hunt &hunt, std::uint64_t seed,
     std::vector<Client> clients = make_clients(hunt.clients);
     sim.run_ticks_with_faults(100, hunt.plan);
     drive_clients(sim, clients, random, hunt.rounds, hunt.plan,
-                  hunt.stale_retry_per_mille);
+                  hunt.stale_retry_per_mille, hunt.read_per_mille);
     sim.recover_everything();
     sim.run_ticks(600);
     if (sim.violation() != "")

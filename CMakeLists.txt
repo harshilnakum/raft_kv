@@ -39,18 +39,21 @@ add_executable(
     tests/version_test.cpp
     tests/wal_record_test.cpp
     tests/wal_test.cpp
+    tests/wal_snapshot_test.cpp
     tests/random_test.cpp
     tests/core_test.cpp
     tests/cluster.cpp
     tests/core_vote_test.cpp
     tests/core_replication_test.cpp
     tests/core_snapshot_test.cpp
+    tests/core_read_test.cpp
     tests/cluster_test.cpp
     tests/command_test.cpp
     tests/state_machine_test.cpp
     tests/kv_cluster_test.cpp
     tests/simulator_test.cpp
     tests/simulator_snapshot_test.cpp
+    tests/simulator_read_test.cpp
     tests/linearizability_test.cpp
     tests/invariants_test.cpp
     tests/history_test.cpp

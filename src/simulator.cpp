@@ -250,6 +250,7 @@ void Simulator::crash(std::uint64_t id)
         return;
     }
     up_[id - 1] = false;
+    drop_reads(id);
     applied_[id - 1].clear();
     machines_[id - 1] = StateMachine();
     applied_index_[id - 1] = 0;
@@ -452,6 +453,7 @@ void Simulator::handle(std::uint64_t id, const Output &out)
     {
         record_applied(id, entry);
     }
+    handle_reads(id, out);
     maybe_compact(id);
 }
 
@@ -626,6 +628,119 @@ void Simulator::check_invariants()
         if (text.empty() == false)
         {
             fail(text);
+        }
+    }
+}
+
+bool Simulator::read(std::uint64_t id, std::uint64_t client_id,
+                     std::uint64_t sequence, const std::string &key)
+{
+    if (is_up(id) == false)
+    {
+        return false;
+    }
+    std::uint64_t token = next_read_++;
+    Output out = nodes_[id - 1].read_index(token);
+    for (const ReadResult &result : out.reads)
+    {
+        if (result.id == token && result.ok == false)
+        {
+            stats_.reads_refused++;
+            return false;
+        }
+    }
+
+    Command command;
+    command.type = CommandType::Get;
+    command.client_id = client_id;
+    command.sequence = sequence;
+    command.key = key;
+    record_invoked(encode_command(command));
+
+    HeldRead held;
+    held.node = id;
+    held.client_id = client_id;
+    held.sequence = sequence;
+    held.key = key;
+    held_reads_[token] = held;
+    stats_.reads_started++;
+    handle(id, out);
+    deliver_due();
+    return true;
+}
+
+void Simulator::handle_reads(std::uint64_t id, const Output &out)
+{
+    for (const ReadResult &result : out.reads)
+    {
+        auto found = held_reads_.find(result.id);
+        if (found == held_reads_.end())
+        {
+            continue;
+        }
+        if (result.ok == false)
+        {
+            held_reads_.erase(found);
+            stats_.reads_failed++;
+            continue;
+        }
+        found->second.confirmed = true;
+        found->second.index = result.index;
+    }
+    serve_reads(id);
+}
+
+void Simulator::serve_reads(std::uint64_t id)
+{
+    auto it = held_reads_.begin();
+    while (it != held_reads_.end())
+    {
+        const HeldRead &held = it->second;
+        bool ready = held.node == id && held.confirmed &&
+                     held.index <= applied_index_[id - 1];
+        if (ready == false)
+        {
+            ++it;
+            continue;
+        }
+
+        auto key = std::make_pair(held.client_id, held.sequence);
+        auto found = operation_of_.find(key);
+        if (found != operation_of_.end())
+        {
+            Operation &op = history_[found->second];
+            std::string value;
+            bool exists = machines_[id - 1].lookup(held.key, value);
+            if (op.completed == false)
+            {
+                op.completed = true;
+                op.response = now_;
+                op.status = Status::Ok;
+                if (exists == false)
+                {
+                    op.status = Status::NotFound;
+                }
+                op.output = value;
+            }
+        }
+        stats_.reads_served++;
+        it = held_reads_.erase(it);
+    }
+}
+
+void Simulator::drop_reads(std::uint64_t id)
+{
+    auto it = held_reads_.begin();
+    while (it != held_reads_.end())
+    {
+        if (it->second.node == id)
+        {
+            stats_.reads_failed++;
+            it = held_reads_.erase(it);
+        }
+        else
+        {
+            ++it;
         }
     }
 }

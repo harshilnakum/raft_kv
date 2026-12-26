@@ -90,3 +90,14 @@
 - The real WAL has no snapshot record yet. That starts the next step.
 - Next: WAL snapshot record, ReadIndex reads and the gRPC transport on Day 10.
 
+
+## Day 10, Dec 26 (raft_kv)
+
+- Added the WAL snapshot record. Replay drops the entries it covers, so the snapshot and the log cut are one atomic write on disk. Entry and truncate checks count from the snapshot index.
+- Added `rewrite`, which builds a new file, fsyncs it, renames it over the log and syncs the directory. A stale temp file is removed on open.
+- Added ReadIndex. A leader confirms with a sequence number on a heartbeat round, the follower echoes it, and a majority releases the read. The read index is the commit index at the start. A step down fails every pending read.
+- The simulator holds a confirmed read until the node has applied up to the read index, then answers from the state machine and writes it into the history.
+- Two new campaigns send client reads through ReadIndex to a random node that thinks it is the leader. Both pass at 3000 seeds each.
+- 393 tests pass. The mutation list has 76 bugs. All 30 new ones are killed by the whole suite. The campaigns alone kill 7 of the 20 read mutants. One simulator mutant was equivalent and was removed.
+- Decision 0011 has the details and the weak spots.
+- Next: the gRPC transport.
