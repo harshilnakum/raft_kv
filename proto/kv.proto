@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package raft_kv.rpc;
+
+message KvRequest {
+  enum Type {
+    PUT = 0;
+    GET = 1;
+    DELETE = 2;
+  }
+  Type type = 1;
+  uint64 client_id = 2;
+  uint64 sequence = 3;
+  bytes key = 4;
+  bytes value = 5;
+}
+
+message KvReply {
+  enum Code {
+    OK = 0;
+    NOT_FOUND = 1;
+    NOT_LEADER = 2;
+    TIMEOUT = 3;
+    BAD_REQUEST = 4;
+  }
+  Code code = 1;
+  bytes value = 2;
+  uint64 leader_id = 3;
+  string leader_address = 4;
+}
+
+service Kv {
+  rpc Execute(KvRequest) returns (KvReply);
+}
