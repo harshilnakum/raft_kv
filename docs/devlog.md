@@ -112,3 +112,13 @@
 - The transport has not run inside a real cluster yet. That is Day 11.
 - Decision 0012 has the details and the weak spots.
 - Next: the node binary, a 3-node cluster and a kill -9 failover test.
+
+
+## Day 11, Dec 28 (raft_kv)
+
+- Added `Node`, the node binary (`raft_kv_node`), a client library and a small CLI (`raft_kv_cli`).
+- Disk is written before any message goes out, writes wait for the apply, and reads use ReadIndex and wait for the apply.
+- A client with a fresh process and the same id was silently treated as a repeat. The fix is to start sequence numbers from the clock. A test covers it.
+- 9 node tests, 426 in total. `scripts/failover.sh` runs 3 real processes with two kill -9 failovers and reads back 201 keys. 4 of 4 runs passed.
+- Two gaps stay open: losing leadership with a write in flight, and a read served before the apply. Decision 0013 has the list.
+- Next: benchmarks and the Maelstrom test.
