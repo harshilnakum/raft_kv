@@ -78,25 +78,32 @@ if(RAFT_KV_GRPC)
     add_custom_command(
         OUTPUT ${GEN_DIR}/raft.pb.cc ${GEN_DIR}/raft.pb.h
                ${GEN_DIR}/raft.grpc.pb.cc ${GEN_DIR}/raft.grpc.pb.h
+               ${GEN_DIR}/kv.pb.cc ${GEN_DIR}/kv.pb.h
+               ${GEN_DIR}/kv.grpc.pb.cc ${GEN_DIR}/kv.grpc.pb.h
         COMMAND protobuf::protoc
         ARGS --proto_path=${PROTO_DIR} --cpp_out=${GEN_DIR}
              --grpc_out=${GEN_DIR}
              --plugin=protoc-gen-grpc=${GRPC_CPP_PLUGIN}
-             ${PROTO_DIR}/raft.proto
-        DEPENDS ${PROTO_DIR}/raft.proto
+             ${PROTO_DIR}/raft.proto ${PROTO_DIR}/kv.proto
+        DEPENDS ${PROTO_DIR}/raft.proto ${PROTO_DIR}/kv.proto
     )
 
     add_library(
         raft_kv_rpc
         src/rpc_convert.cpp
         src/grpc_transport.cpp
+        src/node.cpp
+        src/kv_client.cpp
         ${GEN_DIR}/raft.pb.cc
         ${GEN_DIR}/raft.grpc.pb.cc
+        ${GEN_DIR}/kv.pb.cc
+        ${GEN_DIR}/kv.grpc.pb.cc
     )
     target_include_directories(raft_kv_rpc PUBLIC include ${GEN_DIR})
     target_link_libraries(raft_kv_rpc PUBLIC raft_kv PkgConfig::GRPCPP protobuf::libprotobuf)
     set_source_files_properties(
         ${GEN_DIR}/raft.pb.cc ${GEN_DIR}/raft.grpc.pb.cc
+        ${GEN_DIR}/kv.pb.cc ${GEN_DIR}/kv.grpc.pb.cc
         PROPERTIES COMPILE_OPTIONS "-w"
     )
     target_compile_options(raft_kv_rpc PRIVATE -Wall -Wextra)
@@ -105,7 +112,13 @@ if(RAFT_KV_GRPC)
         raft_kv_rpc_tests
         tests/rpc_convert_test.cpp
         tests/grpc_transport_test.cpp
+        tests/node_test.cpp
     )
     target_link_libraries(raft_kv_rpc_tests raft_kv_rpc GTest::gtest_main)
     gtest_discover_tests(raft_kv_rpc_tests)
+
+    add_executable(raft_kv_node app/node_main.cpp)
+    target_link_libraries(raft_kv_node raft_kv_rpc)
+    add_executable(raft_kv_cli app/cli_main.cpp)
+    target_link_libraries(raft_kv_cli raft_kv_rpc)
 endif()
